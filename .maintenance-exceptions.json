@@ -36,14 +36,6 @@
     {
       "tool": "knip",
       "mode": "all",
-      "file": "apps/web/src/lib/scraper/flight-link.ts",
-      "kind": "types",
-      "name": "FlightLinkSegment",
-      "reason": "Consumed through import(./flight-link).FlightLinkSegment in extract-prices.ts; TypeScript verifies this reference."
-    },
-    {
-      "tool": "knip",
-      "mode": "all",
       "file": "packages/cli/package.json",
       "kind": "dependencies",
       "name": "@prisma/client",
