@@ -45,7 +45,7 @@
     "@prisma/client": "7.10.1",
     "csv-parse": "7.0.3",
     "geo-tz": "8.1.11",
-    "knip": "6.46.1",
+    "knip": "6.48.0",
     "pg": "8.23.1",
     "playwright": "1.65.1",
     "prisma": "7.10.1",
