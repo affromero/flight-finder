@@ -17,7 +17,7 @@
     "@js-temporal/polyfill": "^0.5.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "better-sqlite3": "^13.1.1",
+    "better-sqlite3": "^13.2.0",
     "ioredis": "^6.1.0",
     "maplibre-gl": "^6.19.0",
     "mmdb-lib": "3.0.5",
