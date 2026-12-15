@@ -5,12 +5,13 @@ import { CliModelPicker } from './CliModelPicker';
 
 const fetchMock = vi.fn();
 const props = { provider: 'codex', model: 'gpt-5.6-luna', reasoning: null, onModelChange: vi.fn(), onReasoningChange: vi.fn() };
-const catalog = { version: '0.137.0', source: 'live', models: [{ id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', isDefault: true, defaultReasoningEffort: 'medium', reasoningEfforts: ['low', 'medium'] }] };
+const catalog = { version: '0.177.4', source: 'live', models: [{ id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', isDefault: true, defaultReasoningEffort: 'medium', reasoningEfforts: ['low', 'medium'] }] };
+const agyCatalog = { version: '1.5.30', source: 'live', models: [{ id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)', isDefault: true, defaultReasoningEffort: null, reasoningEfforts: [] }] };
 const reply = (data: unknown, ok = true) => Promise.resolve({ ok, json: async () => ok ? { ok, data } : { ok, error: data } });
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('fetch', fetchMock);
-  fetchMock.mockImplementation((url: string) => url.includes('/update') ? reply({ managedUpdate: true, targetVersion: '0.153.4' }) : reply(catalog));
+  fetchMock.mockImplementation((url: string) => reply(url.includes('provider=agy') ? agyCatalog : catalog));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -19,6 +20,7 @@ it('preserves the selected model while discovering available choices', async () 
   await screen.findByRole('option', { name: 'GPT-5.6 Luna' });
   expect(screen.getByLabelText('Model')).toHaveValue('gpt-5.6-luna');
   expect(screen.getByLabelText('Thinking effort')).toHaveValue('');
+  expect(screen.getByText(/CLI binaries and logins stay on the host/)).toBeVisible();
 });
 
 it('retains an unavailable saved model instead of substituting another', async () => {
@@ -28,30 +30,16 @@ it('retains an unavailable saved model instead of substituting another', async (
   expect(screen.getByRole('button', { name: 'Test selection' })).toBeDisabled();
 });
 
-it('requires confirmation before updating and rechecks the resulting version', async () => {
-  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
-    if (options?.method === 'POST') return reply({ provider: 'codex', version: '0.153.4', changed: true });
-    return url.includes('/update') ? reply({ managedUpdate: true, targetVersion: '0.153.4' }) : reply(catalog);
-  });
+it('discovers Antigravity models without rendering a Codex-only effort selector', async () => {
+  render(<CliModelPicker {...props} provider="agy" model="gemini-4-neon-medium" />);
+  await screen.findByRole('option', { name: 'Gemini 4 Neon (Medium)' });
+  expect(screen.getByLabelText('Model')).toHaveValue('gemini-4-neon-medium');
+  expect(screen.queryByLabelText('Thinking effort')).not.toBeInTheDocument();
+});
+
+it('rechecks host CLI models when requested', async () => {
   render(<CliModelPicker {...props} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Update CLI to 0.153.4' }));
-  expect(screen.getByText(/Authentication and saved settings are preserved/)).toBeVisible();
-  expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: 'Install update' }));
-  await screen.findByText(/CLI 0.153.4 installed/);
+  await screen.findByRole('option', { name: 'GPT-5.6 Luna' });
+  fireEvent.click(screen.getByRole('button', { name: 'Recheck CLI' }));
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('refresh=true'))).toBe(true));
-});
-
-it('offers an update when outdated CLI model discovery fails', async () => {
-  fetchMock.mockImplementation((url: string) => url.includes('/update') ? reply({ managedUpdate: true, targetVersion: '0.153.4' }) : reply('CLI requires an update', false));
-  render(<CliModelPicker {...props} />);
-  await screen.findByRole('alert');
-  expect(await screen.findByRole('button', { name: 'Update CLI to 0.153.4' })).toBeEnabled();
-});
-
-it('provides an exact administrator command for unmanaged installations', async () => {
-  fetchMock.mockImplementation((url: string) => url.includes('/update') ? reply({ managedUpdate: false, targetVersion: '0.153.4' }) : reply(catalog));
-  render(<CliModelPicker {...props} />);
-  await screen.findByText('npm install -g @openai/codex@0.153.4');
-  expect(screen.queryByRole('button', { name: 'Update CLI to 0.153.4' })).not.toBeInTheDocument();
 });

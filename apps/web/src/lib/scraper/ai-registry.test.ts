@@ -220,16 +220,18 @@ describe('ai-registry', () => {
   });
 
   describe('allowCustomModel', () => {
-    it('is enabled for openai, google, ollama, llamacpp, and vllm providers', () => {
+    it('is enabled for anthropic, openai, google, ollama, llamacpp, vllm, and CLI providers', () => {
+      expect(EXTRACTION_PROVIDERS.anthropic!.allowCustomModel).toBe(true);
       expect(EXTRACTION_PROVIDERS.openai!.allowCustomModel).toBe(true);
       expect(EXTRACTION_PROVIDERS.google!.allowCustomModel).toBe(true);
       expect(EXTRACTION_PROVIDERS.ollama!.allowCustomModel).toBe(true);
       expect(EXTRACTION_PROVIDERS.llamacpp!.allowCustomModel).toBe(true);
       expect(EXTRACTION_PROVIDERS.vllm!.allowCustomModel).toBe(true);
+      expect(EXTRACTION_PROVIDERS.agy!.allowCustomModel).toBe(true);
     });
 
-    it('is not enabled for other providers', () => {
-      expect(EXTRACTION_PROVIDERS.anthropic!.allowCustomModel).toBeUndefined();
+    it('is not enabled for curated-only providers', () => {
+      expect(EXTRACTION_PROVIDERS.meta!.allowCustomModel).toBeUndefined();
     });
   });
 

@@ -295,11 +295,15 @@ export default function ConfigPage() {
               {t('status', { status: STATUS_LABEL[providerStatus] ?? providerStatus })}
             </span>
           )}
-          {(provider === 'claude-code' || provider === 'codex') && (
+          {Boolean(CLI_PROVIDERS[provider]) && (
             <div className={styles.info}>
               <div className={styles.infoTitle}>{t('securityNote')}</div>
               <div className={styles.infoText}>
-                {provider === 'codex' ? t('codexNote') : t('claudeCodeNote')}
+                {provider === 'codex'
+                  ? t('codexNote')
+                  : provider === 'agy'
+                    ? t('agyNote')
+                    : t('claudeCodeNote')}
               </div>
             </div>
           )}

@@ -1,13 +1,43 @@
 import { spawn } from 'node:child_process';
+import {
+  CliBridgeError,
+  LocalCliExecutor,
+  type CliModelOption,
+} from 'thesidedoor-core/runtime/cli-bridge';
 import { linkCliCancellation } from './cli-cancellation';
+import {
+  cliBridgeCacheKey,
+  getCliBridgeClient,
+  isCliBridgeConfigured,
+  isCliBridgeProvider,
+} from './cli/cli-bridge';
 import { cliEnvironment } from './cli-environment';
-import { isReasoningEffort, validModelId, type CliCatalog, type CliModel, type ReasoningSelection } from './cli-model-types';
+import {
+  isReasoningEffort,
+  validModelId,
+  type CliCatalog,
+  type CliModel,
+  type ReasoningEffort,
+  type ReasoningSelection,
+} from './cli-model-types';
 import { CLI_PROVIDERS } from './provider-metadata';
 
 const MAX_OUTPUT = 512_000;
 const CACHE_MS = 60_000;
 export class CliModelError extends Error {}
 interface CommandResult { code: number | null; output: string }
+
+function mapBridgeModels(options: readonly CliModelOption[]): CliModel[] {
+  return options
+    .filter(option => validModelId(option.id))
+    .map(option => ({
+      id: option.id,
+      name: option.name.slice(0, 128),
+      isDefault: option.isDefault,
+      defaultReasoningEffort: isReasoningEffort(option.defaultEffort) ? option.defaultEffort : null,
+      reasoningEfforts: option.effortOptions.filter(isReasoningEffort),
+    }));
+}
 
 function command(provider: string, args: string[], signal?: AbortSignal): Promise<CommandResult> {
   signal?.throwIfAborted();
@@ -47,12 +77,46 @@ function command(provider: string, args: string[], signal?: AbortSignal): Promis
   });
 }
 
+function extractVersionNumber(raw: string | null | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  return raw.match(/\b\d+\.\d+\.\d+(?:[-.][a-zA-Z0-9]+)*\b/)?.[0] || raw.trim() || fallback;
+}
+
 export async function probeCli(provider: string, signal?: AbortSignal): Promise<{ version: string; authenticated: boolean }> {
-  if (!CLI_PROVIDERS[provider]) throw new CliModelError('Choose a supported CLI provider');
+  if (!isCliBridgeProvider(provider) || !CLI_PROVIDERS[provider]) throw new CliModelError('Choose a supported CLI provider');
+  if (isCliBridgeConfigured()) {
+    signal?.throwIfAborted();
+    try {
+      const bridge = getCliBridgeClient();
+      if (!bridge) throw new CliModelError('Sidedoor Host CLI Bridge is not configured cleanly');
+      const status = await bridge.status(provider, signal);
+      if (status.readiness === 'not_installed') {
+        throw new CliModelError(status.detail || 'CLI is not installed on the host bridge');
+      }
+      if (status.readiness === 'unreachable') {
+        throw new CliModelError(status.detail || 'CLI host bridge is unreachable');
+      }
+      return {
+        version: extractVersionNumber(status.version, 'bridge'),
+        authenticated: status.readiness === 'ready',
+      };
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof CliModelError) throw error;
+      if (error instanceof CliBridgeError) throw new CliModelError(error.message);
+      throw new CliModelError(error instanceof Error ? error.message : 'CLI host bridge check failed');
+    }
+  }
   const version = await command(provider, ['--version'], signal);
   const number = version.output.match(/\b\d+\.\d+\.\d+(?:[-.][a-zA-Z0-9]+)*\b/)?.[0];
   if (version.code !== 0 || !number) throw new CliModelError('CLI version could not be verified');
-  const auth = await command(provider, provider === 'codex' ? ['login', 'status'] : ['auth', 'status'], signal);
+  const authArgs =
+    provider === 'codex'
+      ? ['login', 'status']
+      : provider === 'agy'
+        ? ['login', '--status']
+        : ['auth', 'status'];
+  const auth = await command(provider, authArgs, signal);
   return { version: number, authenticated: auth.code === 0 };
 }
 
@@ -125,22 +189,55 @@ function codexModels(): Promise<CliModel[]> {
 
 const catalogCache = new Map<string, { until: number; value: Promise<CliCatalog> }>();
 export function discoverCliModels(provider: string, refresh = false): Promise<CliCatalog> {
-  if (!CLI_PROVIDERS[provider]) return Promise.reject(new CliModelError('Choose a supported CLI provider'));
-  const cached = catalogCache.get(provider);
+  if (!isCliBridgeProvider(provider) || !CLI_PROVIDERS[provider]) return Promise.reject(new CliModelError('Choose a supported CLI provider'));
+  const cacheKey = `${cliBridgeCacheKey()}:${provider}`;
+  const cached = catalogCache.get(cacheKey);
   if (cached && (!refresh || cached.until === Infinity) && cached.until > Date.now()) return cached.value;
-  const value = (async () => {
+  const value = (async (): Promise<CliCatalog> => {
     const probe = await probeCli(provider);
     if (!probe.authenticated) throw new CliModelError('CLI is installed but not signed in; authenticate it on the host and recheck');
+    if (isCliBridgeConfigured()) {
+      const bridge = getCliBridgeClient();
+      if (!bridge) throw new CliModelError('Sidedoor Host CLI Bridge is not configured cleanly');
+      try {
+        const discovered = await bridge.models(provider);
+        const models = mapBridgeModels(discovered.models);
+        if (discovered.error || models.length === 0) {
+          throw new CliModelError(discovered.error || 'CLI returned no available models');
+        }
+        return {
+          version: extractVersionNumber(discovered.version, probe.version),
+          models,
+          source: discovered.source === 'live' ? 'live' : 'cli',
+        };
+      } catch (error) {
+        if (error instanceof CliModelError) throw error;
+        throw new CliModelError(error instanceof Error ? error.message : 'CLI model discovery failed');
+      }
+    }
     if (provider === 'codex') return { version: probe.version, models: await codexModels(), source: 'live' as const };
+    if (provider === 'agy') {
+      const executor = new LocalCliExecutor({ env: cliEnvironment('agy'), allowedProviders: ['agy'] });
+      const discovered = await executor.models('agy');
+      const models = mapBridgeModels(discovered.models);
+      if (discovered.error || models.length === 0) {
+        throw new CliModelError(discovered.error || 'Antigravity CLI returned no available models');
+      }
+      return {
+        version: discovered.version || probe.version,
+        models,
+        source: discovered.source === 'live' ? 'live' : 'cli',
+      };
+    }
     return { version: probe.version, source: 'cli' as const, models: ['sonnet', 'opus'].map(id => ({ id, name: id === 'sonnet' ? 'Claude Sonnet' : 'Claude Opus', isDefault: id === 'sonnet', defaultReasoningEffort: null, reasoningEfforts: [] })) };
   })();
-  const entry = { until: Infinity, value: value.then(value => { entry.until = Date.now() + CACHE_MS; return value; }, error => { if (catalogCache.get(provider) === entry) catalogCache.delete(provider); throw error; }) };
-  catalogCache.set(provider, entry);
+  const entry = { until: Infinity, value: value.then(value => { entry.until = Date.now() + CACHE_MS; return value; }, error => { if (catalogCache.get(cacheKey) === entry) catalogCache.delete(cacheKey); throw error; }) };
+  catalogCache.set(cacheKey, entry);
   return entry.value;
 }
 
-export async function cliReasoningArgs(provider: string, model: string, reasoning?: ReasoningSelection): Promise<string[]> {
-  if (reasoning == null) return [];
+export async function resolveCliReasoningEffort(provider: string, model: string, reasoning?: ReasoningSelection): Promise<ReasoningEffort | undefined> {
+  if (reasoning == null) return undefined;
   if (provider !== 'codex') throw new CliModelError('Reasoning selection is not supported by this CLI');
   if (model === 'codex') throw new CliModelError('Choose a concrete model before overriding its reasoning effort');
   const catalog = await discoverCliModels(provider);
@@ -148,5 +245,10 @@ export async function cliReasoningArgs(provider: string, model: string, reasonin
   if (!selected) throw new CliModelError('Selected model is not available; recheck the CLI model catalog');
   const effort = reasoning === 'default' ? selected.defaultReasoningEffort : reasoning;
   if (!effort || !selected.reasoningEfforts.includes(effort)) throw new CliModelError('Selected reasoning effort is not supported by this model');
-  return ['-c', `model_reasoning_effort="${effort}"`];
+  return effort;
+}
+
+export async function cliReasoningArgs(provider: string, model: string, reasoning?: ReasoningSelection): Promise<string[]> {
+  const effort = await resolveCliReasoningEffort(provider, model, reasoning);
+  return effort ? ['-c', `model_reasoning_effort="${effort}"`] : [];
 }

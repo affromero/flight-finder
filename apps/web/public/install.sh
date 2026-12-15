@@ -411,23 +411,17 @@ services:
       SELF_HOSTED: "true"
       APP_URL: \${APP_URL:-http://localhost:${HOST_PORT}}
       SIDEDOOR_PASSWORD_ORIGINS: '\${SIDEDOOR_PASSWORD_ORIGINS-${INSTALL_PASSWORD_ORIGINS}}'
+      SIDEDOOR_CLI_BRIDGE_SOCKET: \${SIDEDOOR_CLI_BRIDGE_SOCKET:-}
+      SIDEDOOR_CLI_BRIDGE_URL: \${SIDEDOOR_CLI_BRIDGE_URL:-}
+      SIDEDOOR_CLI_BRIDGE_TOKEN: \${SIDEDOOR_CLI_BRIDGE_TOKEN:-}
 $EXTRA_HOSTS_BLOCK
     volumes:
       - app-data:/app/data
-      - cli-cache:/home/node/.npm-global
-      # The CLI rotates its OAuth refresh token in place and the server retires
-      # the previous one, so the rotated file has to outlive the container or
-      # every redeploy hands back a dead credential.
-      - agent-claude-home:/home/node/.claude
-      - agent-codex-home:/home/node/.codex
 
 volumes:
   pgdata:
   redisdata:
   app-data:
-  cli-cache:
-  agent-claude-home:
-  agent-codex-home:
 COMPOSE
 
 ok "Created ~/.flight-finder"

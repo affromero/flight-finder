@@ -45,7 +45,9 @@ const PROVIDER_RPM: Record<string, number> = {
   // CLI providers run a subprocess; their own quotas govern, not ours.
   'claude-code': UNLIMITED,
   codex: UNLIMITED,
+  agy: UNLIMITED,
   gemini: UNLIMITED,
+  meta: readRpm('META_RPM', 60),
 };
 
 const WINDOW_MS = 60_000;

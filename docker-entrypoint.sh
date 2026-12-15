@@ -5,22 +5,21 @@ echo "============================================"
 echo "  Flight Finder — Flight Price Tracker"
 echo "============================================"
 
-# --- App mode + CLI provider install flags ---
+# --- App mode ---
 # This image IS the self-hosted distribution, so the app defaults to self-hosted.
 # flight-finder.org is the only deployment that opts into hosted mode, and it does
 # so by setting SELF_HOSTED=false explicitly in its compose. Exporting here (rather
 # than only defaulting inline) is what makes the Next.js server process see the same
 # value the entrypoint assumes. Without it, a compose that omits the var leaves the
 # app in hosted mode and per-tracker edit controls hide on token-less browsers.
+# Subscription CLIs (Claude Code, Codex, Antigravity) run on the host through
+# Sidedoor's Host CLI Bridge (SIDEDOOR_CLI_BRIDGE_SOCKET / SIDEDOOR_CLI_BRIDGE_URL)
+# rather than installing CLI binaries or copying OAuth tokens into this container.
 export SELF_HOSTED="${SELF_HOSTED:-true}"
-# CLI provider install (Claude Code / Codex) is independent of app mode: the hosted
-# production box runs hosted yet still installs the CLIs for the Claude Code provider.
-# Fast hosted test stacks set this to false to skip the ~15s install.
-export INSTALL_CLI_PROVIDERS="${INSTALL_CLI_PROVIDERS:-true}"
 if [ "$SELF_HOSTED" = "true" ]; then
-  echo "[setup] App mode: self-hosted (SELF_HOSTED=true, INSTALL_CLI_PROVIDERS=$INSTALL_CLI_PROVIDERS)"
+  echo "[setup] App mode: self-hosted (SELF_HOSTED=true)"
 else
-  echo "[setup] App mode: hosted (SELF_HOSTED=false, INSTALL_CLI_PROVIDERS=$INSTALL_CLI_PROVIDERS)"
+  echo "[setup] App mode: hosted (SELF_HOSTED=false)"
 fi
 
 # --- Auto-generate secrets if not set ---
@@ -101,68 +100,6 @@ if [ "${SIDEDOOR_PREPARE_ONLY:-false}" = "true" ]; then
     printf 'Run flight-finder access setup locally to create the first Admin and shared password.\n'
   fi
   exit 0
-fi
-
-# --- CLI provider auth + install (Claude Code / Codex) ---
-# Gated on INSTALL_CLI_PROVIDERS (default true), independent of app mode: the hosted
-# production box installs the CLIs for the Claude Code provider, while fast hosted
-# test stacks set INSTALL_CLI_PROVIDERS=false to skip the ~15s install.
-if [ "$INSTALL_CLI_PROVIDERS" = "true" ]; then
-  # Copy CLI auth from read-only host mounts into writable directories.
-  # The installer mounts host ~/.claude and ~/.codex as read-only at *-host paths.
-  # CLIs need write access (models cache, sessions), so we copy into writable dirs.
-  # The host mount is read-only, so it never receives a rotation. Preserve the
-  # credential the CLI rotated before letting the overlay run, then keep
-  # whichever generation is newer: restoring the host's retired token would lock
-  # this container out of its own subscription until someone pastes new ones.
-  rotated_claude=""
-  if [ -f /home/node/.claude/.credentials.json ]; then
-    rotated_claude="$(mktemp)"
-    cp /home/node/.claude/.credentials.json "$rotated_claude" 2>/dev/null || rotated_claude=""
-  fi
-  if [ -d /home/node/.claude-host ] && [ "$(ls -A /home/node/.claude-host 2>/dev/null)" ]; then
-    if cp -r /home/node/.claude-host/. /home/node/.claude/ 2>/dev/null; then
-      echo "[setup] Copied Claude Code auth from host"
-    else
-      echo "[setup] WARNING: Could not copy Claude Code auth — host files may not be readable"
-      echo "[setup]   Fix: grant only the container user access to the required Claude credential files, then restart. Do not make the credential directory world-readable."
-    fi
-  fi
-  if [ -n "$rotated_claude" ]; then
-    node /app/seed-cli-credentials.mjs claude "$rotated_claude" /home/node/.claude/.credentials.json || true
-    rm -f "$rotated_claude"
-  fi
-  if [ -f /home/node/.claude-host.json ]; then
-    cp /home/node/.claude-host.json /home/node/.claude.json
-    echo "[setup] Copied Claude credentials file from host"
-  fi
-  rotated_codex=""
-  if [ -f /home/node/.codex/auth.json ]; then
-    rotated_codex="$(mktemp)"
-    cp /home/node/.codex/auth.json "$rotated_codex" 2>/dev/null || rotated_codex=""
-  fi
-  if [ -d /home/node/.codex-host ] && [ "$(ls -A /home/node/.codex-host 2>/dev/null)" ]; then
-    if cp -r /home/node/.codex-host/. /home/node/.codex/ 2>/dev/null; then
-      echo "[setup] Copied Codex auth from host"
-    else
-      echo "[setup] WARNING: Could not copy Codex auth — host files may not be readable"
-      echo "[setup]   Fix: grant only the container user access to the required Codex credential files, then restart. Do not make the credential directory world-readable."
-    fi
-  fi
-  if [ -n "$rotated_codex" ]; then
-    node /app/seed-cli-credentials.mjs codex "$rotated_codex" /home/node/.codex/auth.json || true
-    rm -f "$rotated_codex"
-  fi
-
-
-  # Install CLI providers (cached in cli-cache volume). Versions are pinned so a
-  # runtime "latest" cannot pull an unreviewed release into the image. Bump these
-  # deliberately. Override at build/run time with CLAUDE_CODE_VERSION / CODEX_VERSION.
-  for cli_provider in claude-code codex; do
-    if ! node /app/update-cli.mjs "$cli_provider" --maintenance; then
-      echo "[setup] WARNING: $cli_provider update failed; recheck its version in Settings"
-    fi
-  done
 fi
 
 # --- Start the app ---

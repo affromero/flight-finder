@@ -58,7 +58,7 @@ cleanup() {
   # Stop Docker containers from the install
   docker rm -f flight-finder-web-1 flight-finder-db-1 flight-finder-redis-1 2>/dev/null || true
   docker network rm flight-finder_default 2>/dev/null || true
-  docker volume rm flight-finder_pgdata flight-finder_redisdata flight-finder_app-data flight-finder_cli-cache 2>/dev/null || true
+  docker volume rm flight-finder_pgdata flight-finder_redisdata flight-finder_app-data 2>/dev/null || true
 
   # Remove temp HOME
   if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then

@@ -1,5 +1,6 @@
 import { redis } from '../redis';
 import { EXTRACTION_PROVIDERS } from './ai-registry';
+import { isCliBridgeProvider } from './cli/cli-bridge';
 import { extractJsonArray } from './extract-prices';
 import { validateInferenceSelection } from './inference-selection';
 
@@ -18,7 +19,7 @@ function cliTestFailure(error: unknown): string {
 export async function testCliSelection(raw: unknown, parent: AbortSignal) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new CliTestError('Invalid test request', 400);
   const body = raw as Record<string, unknown>;
-  if (body.provider !== 'codex' && body.provider !== 'claude-code') throw new CliTestError('Choose a supported CLI provider', 400);
+  if (!isCliBridgeProvider(body.provider)) throw new CliTestError('Choose a supported CLI provider', 400);
   const selection = await validateInferenceSelection(body.provider, body.model, body.reasoningEffort);
   // One bounded test per instance every two minutes, including concurrent server processes.
   if (!redis) throw new CliTestError('CLI tests require Redis for admission control', 503);

@@ -11,7 +11,7 @@ export interface CliModel {
   defaultReasoningEffort: ReasoningEffort | null;
   reasoningEfforts: ReasoningEffort[];
 }
-export interface CliCatalog { models: CliModel[]; version: string; source: 'live' | 'cli'; targetVersion?: string; managedUpdate?: boolean; }
+export interface CliCatalog { models: CliModel[]; version: string; source: 'live' | 'cli'; }
 export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return REASONING_EFFORTS.some(effort => effort === value);
 }

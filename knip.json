@@ -4,7 +4,6 @@
     ".": {
       "entry": [
         "scripts/**/*.{ts,mts,mjs,cjs,js}!",
-        "seed-cli-credentials.mjs!",
         "prisma.config.ts"
       ]
     },

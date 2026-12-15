@@ -147,9 +147,9 @@ it('terminates oversized controlled stderr before returning the size error', asy
   expect(() => process.kill(pid, 0)).toThrow();
 });
 
-it('reports an absent binary with the existing installation guidance', async () => {
+it('reports an absent binary with host CLI bridge guidance', async () => {
   await expect(extractCodex('codex', '', 'question')).rejects.toThrow(
-    'codex CLI not found. Restart the container',
+    'codex CLI not found. Install Codex CLI on the host or configure the Sidedoor Host CLI Bridge.',
   );
 });
 

@@ -13,8 +13,13 @@ import {
 import { GenerationUsageError } from 'thesidedoor-core/ai/usage';
 import type { TokenUsage } from 'thesidedoor-core/ai';
 import type { ExtractOptions, ExtractionResult } from './ai-registry';
+import {
+  executeViaCliBridge,
+  isCliBridgeConfigured,
+  toBridgeEffort,
+} from './cli/cli-bridge';
 import { cliEnvironment } from './cli-environment';
-import { cliReasoningArgs } from './cli-models';
+import { cliReasoningArgs, resolveCliReasoningEffort } from './cli-models';
 
 async function removeOutput(
   directory: string,
@@ -49,6 +54,27 @@ export async function extractCodex(
   options?: ExtractOptions,
 ): Promise<ExtractionResult> {
   options?.signal?.throwIfAborted();
+  if (isCliBridgeConfigured()) {
+    const resolvedEffort = await resolveCliReasoningEffort(
+      'codex',
+      model,
+      options?.reasoningEffort,
+    );
+    const effort = toBridgeEffort(resolvedEffort);
+    return executeViaCliBridge(
+      {
+        provider: 'codex',
+        ...(model && model !== 'codex' ? { model } : {}),
+        ...(effort ? { effort } : {}),
+        systemPrompt,
+        prompt: userPrompt,
+        streaming: false,
+        timeoutMs: 240_000,
+        ...(options?.signal ? { maxOutputBytes: 16 * 1024 * 1024 } : {}),
+      },
+      { signal: options?.signal, maxAnswerBytes: options?.signal ? 64_000 : undefined },
+    );
+  }
   const directory = await mkdtemp(join(tmpdir(), 'codex-'));
   const outputFile = join(directory, 'output.txt');
   const decoder = new CodexOutputDecoder(
@@ -154,7 +180,7 @@ export async function extractCodex(
       (error.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
     )
       reported = new Error(
-        'codex CLI not found. Restart the container to trigger install.',
+        'codex CLI not found. Install Codex CLI on the host or configure the Sidedoor Host CLI Bridge.',
         { cause: error },
       );
     if (error instanceof ProcessExecutionError && error.code === 'exit_failed')

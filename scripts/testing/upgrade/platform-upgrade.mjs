@@ -160,7 +160,7 @@ try {
     await client.query(`INSERT INTO "Query" (id, "rawInput", origin, "originName", destination, "destinationName", "dateFrom", "dateTo", "expiresAt", active, "userId", "updatedAt") VALUES ('historical-flight', 'Preserved flight', 'LHR', 'London', 'JFK', 'New York', '2027-05-01', '2027-05-10', '2027-05-01', FALSE, $1, now())`, [fixture.profiles ? 'historical-owner' : null]);
     await client.query(`INSERT INTO "PriceSnapshot" (id, "queryId", "travelDate", price, currency, airline) VALUES ('historical-price', 'historical-flight', '2027-05-01', 321, 'GBP', 'Preserved airline')`);
     const before = await snapshot();
-    const env = ['DATABASE_URL=postgresql://postgres:upgrade-test-only@upgrade-db:5432/' + name, 'REDIS_URL=redis://upgrade-redis:6379', 'SELF_HOSTED=true', 'INSTALL_CLI_PROVIDERS=false', 'CRON_ENABLED=false', `ADMIN_SESSION_SECRET=${sessionSecret}`, 'CRON_SECRET=upgrade-test-cron-secret'];
+    const env = ['DATABASE_URL=postgresql://postgres:upgrade-test-only@upgrade-db:5432/' + name, 'REDIS_URL=redis://upgrade-redis:6379', 'SELF_HOSTED=true', 'CRON_ENABLED=false', `ADMIN_SESSION_SECRET=${sessionSecret}`, 'CRON_SECRET=upgrade-test-cron-secret'];
     if (!fixture.current) env.push(`SIDEDOOR_IMPORT_ADMIN_PASSWORD=${fixture.environment ? password : 'different-environment-admin-password'}`);
     if (!fixture.current && !providerColumn) env.push(`SIDEDOOR_IMPORT_OPENAI_API_KEY=${providerKey}`);
     if (fixture.gate) env.push(`SIDEDOOR_IMPORT_PASSWORD=${gatePassword}`);

@@ -12,7 +12,7 @@ const config = { id: 'singleton', provider: 'codex', model: 'gpt-5.6-luna', reas
   theme: 'dark', defaultCurrency: 'GBP', defaultCountry: 'GB', defaultSearchMethod: 'ai', vpnProvider: 'none', vpnCountries: [], isSelfHosted: true, multiUserMode: false };
 const browser = await chromium.launch({ headless: true });
 try {
-  for (const [name, width, mode] of [['desktop-models', 1440, 'settings'], ['mobile-models', 390, 'settings'], ['update-confirmation', 1440, 'update'], ['model-unavailable', 1440, 'unavailable'], ['test-failure', 1440, 'failure'], ['wizard-ready-cli-first', 1440, 'wizard']]) {
+  for (const [name, width, mode] of [['desktop-models', 1440, 'settings'], ['mobile-models', 390, 'settings'], ['model-unavailable', 1440, 'unavailable'], ['test-failure', 1440, 'failure'], ['wizard-ready-cli-first', 1440, 'wizard']]) {
     const context = await browser.newContext({ viewport: { width, height: 1000 }, locale: 'en-GB', serviceWorkers: 'block' });
     const page = await context.newPage();
     const errors = [], mutations = [];
@@ -28,7 +28,6 @@ try {
         if (request.method() === 'POST' && mode === 'failure') return route.fulfill({ status: 502, json: { ok: false, error: 'This model requires a newer CLI. Update it and recheck models.' } });
         data = request.method() === 'POST' ? { durationMs: 1200, verified: true } : catalog;
       }
-      if (path.endsWith('/cli-models/update')) data = { targetVersion: '0.153.4', managedUpdate: true };
       if (path === '/api/vpn/status') data = { configured: false, sidecarRunning: false, ready: false };
       return route.fulfill({ json: { ok: true, data } });
     });
@@ -49,11 +48,6 @@ try {
         assert.equal(await picker.getByLabel('Model', { exact: true }).inputValue(), 'saved-unavailable-model');
         assert.equal(await picker.getByRole('button', { name: 'Test selection' }).isDisabled(), true);
       } else assert.equal(await picker.getByLabel('Model', { exact: true }).inputValue(), 'gpt-5.6-luna');
-      if (mode === 'update') {
-        await picker.getByRole('button', { name: 'Update CLI to 0.153.4' }).click();
-        await picker.getByRole('button', { name: 'Install update' }).waitFor();
-        assert.equal(mutations.length, 0, 'Opening confirmation does not update the CLI');
-      }
       if (mode === 'failure') {
         await picker.getByRole('button', { name: 'Test selection' }).click();
         await picker.getByText('This model requires a newer CLI. Update it and recheck models.').waitFor();

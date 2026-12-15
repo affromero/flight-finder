@@ -370,7 +370,9 @@ export default function SettingsPage() {
                         <p className={styles.providerConfigHint}>
                           {key === 'claude-code'
                             ? t.rich('extraction.claudeCodeHint', { code: chunks => <code>{chunks}</code> })
-                            : t.rich('extraction.codexHint', { code: chunks => <code>{chunks}</code> })}
+                            : key === 'agy'
+                              ? t.rich('extraction.agyHint', { code: chunks => <code>{chunks}</code> })
+                              : t.rich('extraction.codexHint', { code: chunks => <code>{chunks}</code> })}
                         </p>
                       </div>
                     )}

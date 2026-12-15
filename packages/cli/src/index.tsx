@@ -23,7 +23,7 @@ program
   .option('--view <id>', 'View price chart (web) or with --headless (terminal)')
   .option('--tmux', 'Split grouped routes into tmux panes (requires --headless --view)')
   .option('--json', 'Output JSON: with --view <id> one tracker, otherwise the full list')
-  .option('--backend <provider>', 'AI backend: claude-code, codex, anthropic, openai, google')
+  .option('--backend <provider>', 'AI backend: claude-code, codex, agy, anthropic, openai, google, meta')
   .option('--model <model>', 'Model override (e.g. sonnet, opus, gpt-4.1-mini, codex)')
   .option('--parse-mode <mode>', 'Interactive parsing: sync or async', 'sync')
   .action(runFlightCommand);
@@ -41,9 +41,11 @@ async function runFlightCommand(): Promise<void> {
       const defaultModels: Record<string, string> = {
         'claude-code': 'sonnet',
         codex: 'codex',
+        agy: 'gemini-4-neon-medium',
         anthropic: 'claude-haiku-4-5-20251001',
         openai: 'gpt-4.1-mini',
         google: 'gemini-2.0-flash',
+        meta: 'muse-spark-1.3',
       };
       const model = opts.model ?? defaultModels[opts.backend] ?? opts.backend;
       const { prisma } = await import('@/lib/prisma');
