@@ -101,8 +101,11 @@ describe('install.sh', () => {
     }
   });
 
-  it('includes cli-cache volume for persisting CLI installs', () => {
-    expect(INSTALL_SH).toContain('cli-cache:/home/node/.npm-global');
+  it('wires optional Sidedoor Host CLI Bridge env vars instead of container CLI volumes', () => {
+    expect(INSTALL_SH).toContain('SIDEDOOR_CLI_BRIDGE_SOCKET');
+    expect(INSTALL_SH).not.toContain('cli-cache:/home/node/.npm-global');
+    expect(INSTALL_SH).not.toContain('agent-claude-home:/home/node/.claude');
+    expect(INSTALL_SH).not.toContain('agent-codex-home:/home/node/.codex');
   });
 
   it('detects Podman as fallback when Docker is absent', () => {

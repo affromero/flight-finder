@@ -54,24 +54,20 @@ services:
       CHROME_PATH: /usr/bin/chromium-browser
       NODE_ENV: production
       SELF_HOSTED: "true"
+      # Optional: connect to Sidedoor Host CLI Bridge running on the host for
+      # claude-code, codex, and agy without installing CLIs inside this container.
+      SIDEDOOR_CLI_BRIDGE_SOCKET: ${SIDEDOOR_CLI_BRIDGE_SOCKET:-}
+      SIDEDOOR_CLI_BRIDGE_URL: ${SIDEDOOR_CLI_BRIDGE_URL:-}
+      SIDEDOOR_CLI_BRIDGE_TOKEN: ${SIDEDOOR_CLI_BRIDGE_TOKEN:-}
     extra_hosts:
       # Podman users: host.containers.internal resolves automatically — no extra_hosts needed
       - "host.docker.internal:host-gateway"
     volumes:
       - app-data:/app/data
-      # The live CLI credentials. They must outlive the container: the CLIs
-      # rotate their refresh token in place and the server retires the previous
-      # one, so a container-local copy is dead after the next recreate.
-      - agent-claude-home:/home/node/.claude
-      - agent-codex-home:/home/node/.codex
-      # Uncomment to seed from the Claude Code CLI on your host machine:
-      # - ~/.claude:/home/node/.claude-host:ro
-      # Uncomment to seed from the Codex CLI on your host machine:
-      # - ~/.codex:/home/node/.codex-host:ro
+      # Uncomment to mount the Sidedoor Host CLI Bridge Unix socket from the host:
+      # - /run/sidedoor/cli-bridge.sock:/run/sidedoor/cli-bridge.sock
 
 volumes:
   pgdata:
   redisdata:
   app-data:
-  agent-claude-home:
-  agent-codex-home:

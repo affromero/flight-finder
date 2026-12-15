@@ -133,18 +133,15 @@ it('closes setup model discovery and tests after setup completes', async () => {
   expect((await route.POST(new Request('http://localhost/api/setup/cli-models', { method: 'POST', body: '{}' }))).status).toBe(403);
 });
 
-it('rejects anonymous and non-admin household members on model and update endpoints', async () => {
+it('rejects anonymous and non-admin household members on model endpoints', async () => {
   boundary.token = ''; boundary.user = null;
   boundary.config.multiUserMode = true;
   const route = await import('../../app/api/admin/cli-models/route');
-  const updates = await import('../../app/api/admin/cli-models/update/route');
   const get = new Request('http://localhost/api/admin/cli-models?provider=codex');
   expect((await route.GET(get)).status).toBe(401);
   boundary.token = await boundary.fixture!.issue('member'); boundary.user = { id: 'member', isAdmin: false };
   expect((await route.GET(get)).status).toBe(403);
   expect((await route.POST(new Request(get.url, { method: 'POST', body: '{}' }))).status).toBe(403);
-  expect((await updates.GET(get)).status).toBe(403);
-  expect((await updates.POST(new Request(get.url, { method: 'POST', body: '{"provider":"codex"}' }))).status).toBe(403);
   boundary.user.isAdmin = true;
   await boundary.fixture!.access.store.transact(state => { state.principals.find(principal => principal.id === 'member')!.role = 'owner'; });
   expect((await route.GET(get)).status).toBe(200);

@@ -13,7 +13,6 @@ beforeEach(async () => {
   temporary = await mkdtemp(join(tmpdir(), 'ff-cli-runtime-'));
   root = join(temporary, 'installation'); output = join(temporary, 'runtime');
   await mkdir(join(root, 'packages/cli'), { recursive: true });
-  await packageFixture('node_modules/proper-lockfile', 'proper-lockfile', '4.1.2');
 });
 afterEach(async () => { await rm(temporary, { recursive: true, force: true }); });
 

@@ -245,11 +245,12 @@ test_entrypoint_self_hosted_default() {
     fail "docker-entrypoint.sh must 'export SELF_HOSTED=\"\${SELF_HOSTED:-true}\"' so the app defaults to self-hosted (#89)"
   fi
 
-  # 2. CLI install is gated on INSTALL_CLI_PROVIDERS, not SELF_HOSTED.
-  if printf '%s\n' "$code_only" | grep -qF '"$INSTALL_CLI_PROVIDERS" = "true"'; then
-    pass "docker-entrypoint.sh gates CLI install on INSTALL_CLI_PROVIDERS (#89)"
+  # 2. Entrypoint does not install CLI binaries inside the container (host CLIs
+  #    run through Sidedoor's Host CLI Bridge instead).
+  if printf '%s\n' "$code_only" | grep -qE 'update-cli\.mjs|seed-cli-credentials\.mjs|INSTALL_CLI_PROVIDERS'; then
+    fail "docker-entrypoint.sh must not install CLI binaries or copy host OAuth tokens into the container"
   else
-    fail "docker-entrypoint.sh must gate CLI provider install on INSTALL_CLI_PROVIDERS, decoupled from SELF_HOSTED (#89)"
+    pass "docker-entrypoint.sh delegates subscription CLIs to the Sidedoor Host CLI Bridge"
   fi
 
   # 3. The hosted deployment stays hosted by DEFAULT. The same file now also
@@ -258,10 +259,10 @@ test_entrypoint_self_hosted_default() {
   #    compose that leaves the app self-hosted by accident, and a `:-false`
   #    default cannot do that. A bare `${SELF_HOSTED}` would, so reject it.
   if grep -qE '^\s*SELF_HOSTED:\s*("false"|\$\{SELF_HOSTED:-false\})' "$prod" \
-    && grep -qE '^\s*INSTALL_CLI_PROVIDERS:\s*"true"' "$prod"; then
-    pass "docker-compose.prod.yml defaults SELF_HOSTED to false + INSTALL_CLI_PROVIDERS=true (#89)"
+    && grep -qE '^\s*SIDEDOOR_CLI_BRIDGE_SOCKET:' "$prod"; then
+    pass "docker-compose.prod.yml defaults SELF_HOSTED to false and wires SIDEDOOR_CLI_BRIDGE_SOCKET"
   else
-    fail "docker-compose.prod.yml must default SELF_HOSTED to \"false\" (literal or \${SELF_HOSTED:-false}) and set INSTALL_CLI_PROVIDERS=\"true\" (#89)"
+    fail "docker-compose.prod.yml must default SELF_HOSTED to \"false\" (literal or \${SELF_HOSTED:-false}) and wire SIDEDOOR_CLI_BRIDGE_SOCKET"
   fi
 }
 

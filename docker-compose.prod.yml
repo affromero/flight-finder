@@ -54,19 +54,11 @@ services:
     ports:
       - "127.0.0.1:${WEB_PORT:-3003}:3003"
     volumes:
-      # Read-only seeds. They can never receive a rotation, which is why the
-      # entrypoint keeps whichever credential is further along instead of
-      # blindly overlaying these.
-      - /home/sotto/.claude:/home/node/.claude-host:ro
-      - /home/sotto/.codex:/home/node/.codex-host:ro
-      # The live credentials, shared with every other app on this host that
-      # drives the same CLI login: the CLIs rotate their refresh token in place
-      # and the server retires the previous one, so two copies of one login kill
-      # each other. One file, one lineage, and it outlives the container.
-      - agent-claude-home:/home/node/.claude
-      - agent-codex-home:/home/node/.codex
       - analytics-data:/app/data
-      - cli-cache:/home/node/.npm-global
+      # Host-executed subscription CLIs (Claude Code, Codex, Antigravity) stay
+      # on the host behind Sidedoor's CLI bridge rather than copying OAuth
+      # tokens or installing CLI binaries inside the app container.
+      - ${SIDEDOOR_CLI_BRIDGE_HOST_DIR:-/run/sidedoor}:${SIDEDOOR_CLI_BRIDGE_CONTAINER_DIR:-/run/sidedoor}
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/flight_finder
       REDIS_URL: redis://redis:6379
@@ -78,6 +70,9 @@ services:
       SIDEDOOR_IMPORT_ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SIDEDOOR_IMPORT_OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       SIDEDOOR_IMPORT_GOOGLE_API_KEY: ${GOOGLE_AI_API_KEY:-}
+      SIDEDOOR_CLI_BRIDGE_SOCKET: ${SIDEDOOR_CLI_BRIDGE_SOCKET:-}
+      SIDEDOOR_CLI_BRIDGE_URL: ${SIDEDOOR_CLI_BRIDGE_URL:-}
+      SIDEDOOR_CLI_BRIDGE_TOKEN: ${SIDEDOOR_CLI_BRIDGE_TOKEN:-}
       # Private instances only. Empty on the public stack, where the gate is
       # inert and the site stays open to everyone.
       CHROME_PATH: /usr/bin/chromium-browser
@@ -88,19 +83,10 @@ services:
       ANALYTICS_DB_PATH: /app/data/analytics.db
       NODE_ENV: production
       # flight-finder.org is the ONLY hosted deployment. The image defaults to
-      # self-hosted, so this opt-out is explicit. CLI providers stay installed
-      # (the Claude Code provider runs here via the mounted host auth above).
+      # self-hosted, so this opt-out is explicit.
       SELF_HOSTED: ${SELF_HOSTED:-false}
-      INSTALL_CLI_PROVIDERS: "true"
 
 volumes:
-  # Host-wide, shared with the other apps driving the same CLI login. Create
-  # them once with `docker volume create agent-claude-home agent-codex-home`.
-  agent-claude-home:
-    external: true
-  agent-codex-home:
-    external: true
   pgdata:
   redisdata:
   analytics-data:
-  cli-cache:

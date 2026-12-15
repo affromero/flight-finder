@@ -97,7 +97,7 @@ try {
   await command('docker', ['run', '-d', '--name', container, '-p', '127.0.0.1::3003',
     ...(process.platform === 'linux' ? ['--add-host', 'host.docker.internal:host-gateway'] : []),
     '-e', `DATABASE_URL=${dockerConnection.href}`, '-e', 'REDIS_URL=redis://host.docker.internal:56389',
-    '-e', 'SELF_HOSTED=true', '-e', 'CRON_ENABLED=false', '-e', 'INSTALL_CLI_PROVIDERS=false',
+    '-e', 'SELF_HOSTED=true', '-e', 'CRON_ENABLED=false',
     '-e', 'ADMIN_SESSION_SECRET=local-migration-test-session-secret',
     '-e', 'SIDEDOOR_IMPORT_ADMIN_PASSWORD=local-migration-owner-password',
     '-e', 'CRON_SECRET=local-migration-test-cron-secret', imageId]);

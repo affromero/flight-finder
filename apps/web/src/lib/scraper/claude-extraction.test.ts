@@ -139,7 +139,7 @@ it('preserves plain authentication errors from an older CLI', async () => {
 
 it('reports missing executable and incomplete structured output', async () => {
   await expect(extractClaude('model', '', '')).rejects.toThrow(
-    'claude CLI not found. Restart the container',
+    'claude CLI not found. Install Claude Code on the host or configure the Sidedoor Host CLI Bridge.',
   );
   executable(
     "event({type:'assistant',message:{content:[{type:'text',text:'partial'}]}});",

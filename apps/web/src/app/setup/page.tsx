@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import { LOCALES, LOCALE_LABELS, LOCALE_COOKIE, isLocale } from '@/i18n/locales';
 import styles from './page.module.css';
-import { PROVIDER_METADATA, LOCAL_PROVIDERS } from '@/lib/scraper/provider-metadata';
+import { PROVIDER_METADATA, CLI_PROVIDERS, LOCAL_PROVIDERS } from '@/lib/scraper/provider-metadata';
 import { CliModelPicker } from '@/components/CliModelPicker/CliModelPicker';
 import { orderedProviders, type ReasoningSelection } from '@/lib/scraper/cli-model-types';
 
@@ -188,9 +188,8 @@ export default function SetupPage() {
     );
   }
 
-  const CLI_PROVIDERS = new Set(['claude-code', 'codex']);
   const detectedProviders = status.detectedProviders ?? [];
-  const hasCliProvider = detectedProviders.some((p) => CLI_PROVIDERS.has(p));
+  const hasCliProvider = detectedProviders.some((p) => Boolean(CLI_PROVIDERS[p]));
 
   const providerEntries = orderedProviders(detectedProviders);
   const isSelfHosted = status.isSelfHosted ?? false;
@@ -278,12 +277,12 @@ export default function SetupPage() {
                     <span className={styles.providerName}>{config.displayName}</span>
                     <span className={styles.providerStatus}>
                       {detected
-                        ? CLI_PROVIDERS.has(key)
+                        ? CLI_PROVIDERS[key]
                           ? t('statusSubscription')
                           : LOCAL_PROVIDERS.has(key)
                             ? t('statusLocal')
                             : t('statusReady')
-                        : CLI_PROVIDERS.has(key)
+                        : CLI_PROVIDERS[key]
                           ? t('statusNotInstalled')
                           : LOCAL_PROVIDERS.has(key)
                             ? t('statusLocal')
@@ -296,9 +295,9 @@ export default function SetupPage() {
 
             {provider && PROVIDER_METADATA[provider] && (
               <>
-                {CLI_PROVIDERS.has(provider) && <CliModelPicker key={provider} setup provider={provider} model={customModel || model} reasoning={reasoning}
+                {CLI_PROVIDERS[provider] && <CliModelPicker key={provider} setup provider={provider} model={customModel || model} reasoning={reasoning}
                   onModelChange={value => { setModel(value); setCustomModel(''); }} onReasoningChange={setReasoning} />}
-                {!CLI_PROVIDERS.has(provider) && PROVIDER_METADATA[provider]!.models.length > 0 && (
+                {!CLI_PROVIDERS[provider] && PROVIDER_METADATA[provider]!.models.length > 0 && (
                   <select
                     className={styles.input}
                     value={model}

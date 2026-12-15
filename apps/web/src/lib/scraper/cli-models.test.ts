@@ -81,6 +81,7 @@ it('keeps application secrets out of CLI discovery and inference environments', 
   expect(cliEnvironment('codex')).toMatchObject({ PATH: '/safe/bin' });
   expect(JSON.stringify(cliEnvironment('codex'))).not.toMatch(/private-db|private-admin|private-key/);
   expect(JSON.stringify(cliEnvironment('claude-code'))).not.toMatch(/private-db|private-admin|private-key/);
+  expect(JSON.stringify(cliEnvironment('agy'))).not.toMatch(/private-db|private-admin|private-key/);
 });
 
 it('settles a hung readiness probe and allows a later recheck', async () => {

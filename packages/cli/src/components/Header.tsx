@@ -4,9 +4,11 @@ import { Box, Text } from 'ink';
 const BACKEND_LABELS: Record<string, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  agy: 'Antigravity',
   anthropic: 'Anthropic',
   openai: 'OpenAI',
   google: 'Gemini',
+  meta: 'Meta',
 };
 
 export function Header() {

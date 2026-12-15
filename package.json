@@ -38,9 +38,6 @@
       "esbuild": "0.28.2"
     }
   },
-  "dependencies": {
-    "proper-lockfile": "4.1.2"
-  },
   "devDependencies": {
     "@prisma/client": "7.10.1",
     "csv-parse": "7.0.3",
@@ -50,7 +47,7 @@
     "playwright": "1.65.2",
     "prisma": "7.10.1",
     "react": "19.3.1",
-    "thesidedoor-core": "0.6.0",
+    "thesidedoor-core": "0.8.0",
     "tsup": "9.0.0",
     "tsx": "^4.23.15"
   }

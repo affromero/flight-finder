@@ -88,7 +88,6 @@ async function selectImage(selectedImage) {
     image: ${selectedImage}
     build: !reset null
     environment:
-      INSTALL_CLI_PROVIDERS: "false"
       CRON_ENABLED: "false"
 `);
 }

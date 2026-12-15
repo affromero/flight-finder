@@ -12,11 +12,11 @@ export async function validateInferenceSelection(provider: unknown, model: unkno
   const reasoningEffort = reasoning as ReasoningSelection | undefined ?? null;
   const metadata = PROVIDER_METADATA[provider]!;
   if (provider !== 'codex' && reasoningEffort !== null) throw new InferenceSelectionError('Reasoning selection is not supported by this provider');
-  if (provider === 'codex') {
+  if (provider === 'codex' || provider === 'agy') {
     const catalog = await discoverCliModels(provider);
     const selected = catalog.models.find(entry => entry.id === model);
     if (!selected) throw new InferenceSelectionError('Selected model is not available from this CLI; recheck its version and model catalog');
-    if (reasoningEffort !== null && reasoningEffort !== 'default' && !selected.reasoningEfforts.includes(reasoningEffort)) throw new InferenceSelectionError('Selected reasoning effort is not supported by this model');
+    if (provider === 'codex' && reasoningEffort !== null && reasoningEffort !== 'default' && !selected.reasoningEfforts.includes(reasoningEffort)) throw new InferenceSelectionError('Selected reasoning effort is not supported by this model');
   } else if (!metadata.allowCustomModel && !metadata.models.some(entry => entry.id === model)) {
     throw new InferenceSelectionError('Selected model does not belong to this provider');
   }

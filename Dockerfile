@@ -111,24 +111,10 @@ ENV HOSTNAME="0.0.0.0"
 ENV CHROME_PATH=/usr/bin/chromium-browser
 ENV BROWSER_SINGLE_PROCESS=false
 
-# CLI provider support: writable npm global prefix for node user
-# *-host dirs are read-only mount points; entrypoint copies into writable dirs
-RUN mkdir -p /home/node/.npm-global/bin \
-             /home/node/.claude /home/node/.claude-host \
-             /home/node/.codex /home/node/.codex-host && \
-    chown -R node:node /home/node/.npm-global \
-                       /home/node/.claude /home/node/.claude-host \
-                       /home/node/.codex /home/node/.codex-host
-ENV NPM_CONFIG_PREFIX=/home/node/.npm-global
-ENV PATH="/home/node/.npm-global/bin:$PATH"
-
 WORKDIR /app
 # Keep the locked migration toolchain ahead of application updates so its layer
 # remains reusable. Startup still applies the schema and relational constraints.
 COPY --from=prismacli --chown=node:node /pcli/node_modules /app/prisma-cli/node_modules
-COPY --chown=node:node scripts/update-cli.mjs /app/update-cli.mjs
-COPY --chown=node:node scripts/cli-retention.mjs /app/cli-retention.mjs
-COPY --chown=node:node cli-versions.json /app/cli-versions.json
 
 # Standalone server and CLI with their merged runtime dependencies.
 COPY --from=partitioned /dependencies /app
@@ -142,16 +128,14 @@ COPY --from=builder /app/apps/web/public ./apps/web/public
 # toolchain. v7 has no node_modules/.prisma engine dir.
 COPY --from=builder --chown=node:node /app/apps/web/prisma ./apps/web/prisma
 
-RUN printf '#!/bin/sh\nexec node /app/packages/cli/dist/index.js "$@"\n' > /home/node/.npm-global/bin/flight-finder-tui \
-    && chmod +x /home/node/.npm-global/bin/flight-finder-tui \
-    && chown node:node /home/node/.npm-global/bin/flight-finder-tui
+RUN printf '#!/bin/sh\nexec node /app/packages/cli/dist/index.js "$@"\n' > /usr/local/bin/flight-finder-tui \
+    && chmod +x /usr/local/bin/flight-finder-tui
 
 RUN mkdir -p /app/data && chown node:node /app/data
 
 COPY --chown=node:node docker-entrypoint.sh ./
-COPY --chown=node:node seed-cli-credentials.mjs ./
 COPY --chown=node:node scripts/apply-travel-constraints.mjs ./scripts/apply-travel-constraints.mjs
-RUN chmod +x docker-entrypoint.sh seed-cli-credentials.mjs
+RUN chmod +x docker-entrypoint.sh
 USER node
 RUN flight-finder-tui --help >/dev/null
 # Guard: the recovery commands depend on tsup's `@`->apps/web/src alias inlining

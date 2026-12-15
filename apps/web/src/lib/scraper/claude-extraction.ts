@@ -10,6 +10,7 @@ import {
 import { GenerationUsageError } from 'thesidedoor-core/ai/usage';
 import type { TokenUsage } from 'thesidedoor-core/ai';
 import type { ExtractOptions, ExtractionResult } from './ai-registry';
+import { executeViaCliBridge, isCliBridgeConfigured } from './cli/cli-bridge';
 import { cliEnvironment } from './cli-environment';
 
 export async function extractClaude(
@@ -19,6 +20,20 @@ export async function extractClaude(
   options?: ExtractOptions,
 ): Promise<ExtractionResult> {
   options?.signal?.throwIfAborted();
+  if (isCliBridgeConfigured()) {
+    return executeViaCliBridge(
+      {
+        provider: 'claude-code',
+        ...(model ? { model } : {}),
+        systemPrompt,
+        prompt: userPrompt,
+        streaming: false,
+        timeoutMs: 240_000,
+        ...(options?.signal ? { maxOutputBytes: 16 * 1024 * 1024 } : {}),
+      },
+      { signal: options?.signal, maxAnswerBytes: options?.signal ? 64_000 : undefined },
+    );
+  }
   const environment = cliEnvironment('claude-code');
   // Subscription extraction must not inherit an API endpoint or API credentials.
   delete environment.ANTHROPIC_API_KEY;
@@ -136,7 +151,7 @@ export async function extractClaude(
       (error.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
     )
       reported = new Error(
-        'claude CLI not found. Restart the container to trigger install.',
+        'claude CLI not found. Install Claude Code on the host or configure the Sidedoor Host CLI Bridge.',
         { cause: error },
       );
     else if (

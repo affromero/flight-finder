@@ -429,26 +429,21 @@ Flight Finder needs an LLM for two things: parsing natural language queries and 
 
 **Three ways to use Flight Finder:**
 
-- **Subscription users** (Claude Pro/Max, ChatGPT Pro) -- auto-detected, auth tokens mounted read-only.
+- **Subscription users** (Claude Pro/Max, ChatGPT Pro, Antigravity): run `claude`, `codex`, or `agy` on the host through Sidedoor's Host CLI Bridge (`SIDEDOOR_CLI_BRIDGE_SOCKET` / `SIDEDOOR_CLI_BRIDGE_URL` + `SIDEDOOR_CLI_BRIDGE_TOKEN`), or directly when running outside Docker.
 - **API key users**: paste a key in setup or Settings. Sidedoor stores it encrypted.
 - **Local model users**: select Ollama, llama.cpp, or vLLM in the admin UI and save the endpoint and model.
 
-**Managing subscription CLIs:** Setup, Settings, and Admin show the installed CLI
+**Managing subscription CLIs:** Setup, Settings, and Admin show the host CLI
 version and let you recheck availability without replacing saved choices. Codex
-model and thinking choices come from the signed-in account. “Use CLI configuration”
-preserves host settings; “Model default” uses the selected model’s reported effort.
-Testing a selection uses the account allowance without saving settings or creating
-trackers. Ready CLIs appear first in the provider list; project defaults are unchanged.
+and Antigravity (`agy`) model catalogs come live from the signed-in host account.
+"Use CLI configuration" preserves host settings; "Model default" uses the selected
+model's reported effort. Testing a selection uses the account allowance without
+saving settings or creating trackers. Ready CLIs appear first in the provider list;
+project defaults are unchanged.
 
-After setup, administrators can update managed Docker CLIs from the same picker.
-The updater installs the exact version in `cli-versions.json` (or the administrator’s
-`CODEX_VERSION` / `CLAUDE_CODE_VERSION` override), verifies it, then switches the
-executable atomically. Authentication and saved settings are untouched. Existing
-searches keep their previous executable, and a failed installation leaves it available.
-Container startup also reconciles installed versions when `INSTALL_CLI_PROVIDERS=true`.
-Unmanaged installations show an exact command to run on the CLI host instead.
-Package-manager restrictions still apply; the updater does not bypass release-age
-policies. If an update response is interrupted, recheck the version before retrying.
+CLI binaries and OAuth sessions stay on the host behind Sidedoor's Host CLI Bridge
+rather than being pinned or installed inside Docker containers. Update `claude`,
+`codex`, or `agy` directly on the host whenever you want, then click Recheck CLI.
 
 **Picking a local model (Ollama, llama.cpp, vLLM):**
 

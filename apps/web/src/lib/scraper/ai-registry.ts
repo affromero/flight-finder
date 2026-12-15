@@ -2,6 +2,7 @@ import { extractWithSharedProvider } from './shared-provider';
 import { sharedProviderReadiness } from './shared-provider';
 import { extractCodex } from './codex-extraction';
 import { extractClaude } from './claude-extraction';
+import { extractAgy } from './cli/agy-extraction';
 
 import {
   PROVIDER_METADATA,
@@ -132,6 +133,11 @@ export const EXTRACTION_PROVIDERS: Record<string, ProviderConfig> = {
     extract: (_apiKey, model, systemPrompt, userPrompt, options) =>
       extractCodex(model, systemPrompt, userPrompt, options),
   },
+  agy: {
+    ...PROVIDER_METADATA.agy!,
+    extract: (_apiKey, model, systemPrompt, userPrompt, options) =>
+      extractAgy(model, systemPrompt, userPrompt, options),
+  },
 };
 
 /**
@@ -183,7 +189,9 @@ export async function detectProviderReadiness(signal?: AbortSignal): Promise<Rec
       } catch (error) {
         signal?.throwIfAborted();
         if (!(error instanceof CliModelError)) throw error;
-        statuses[key] = 'not_installed';
+        statuses[key] = /unreachable|bridge/i.test(error.message) && !/not installed/i.test(error.message)
+          ? 'unreachable'
+          : 'not_installed';
       }
       continue;
     }
