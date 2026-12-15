@@ -38,9 +38,6 @@
       "esbuild": "0.28.2"
     }
   },
-  "dependencies": {
-    "proper-lockfile": "4.1.2"
-  },
   "devDependencies": {
     "@prisma/client": "7.10.1",
     "csv-parse": "7.0.3",

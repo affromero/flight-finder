@@ -38,7 +38,6 @@ export async function stageCliRuntime(rootPath, outputPath, metafilePath) {
   const metafile = JSON.parse(await readFile(metafilePath, 'utf8'));
   const imports = Object.values(metafile.outputs).flatMap(item => item.imports.filter(entry => entry.external).map(entry => entry.path));
   const queue = imports.map(packageName).filter(Boolean).map(name => ({ name, from: join(root, 'packages/cli'), optional: false }));
-  queue.push({ name: 'proper-lockfile', from: root, optional: false });
   const copied = new Set();
   const packages = [];
   for (const request of queue) {
