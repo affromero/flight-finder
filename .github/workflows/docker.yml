@@ -146,5 +146,31 @@ jobs:
               releaseTag: process.env.RELEASE_TAG, version });
 
       - name: Verify manifest
+        env:
+          REVISION: ${{ needs.resolve.outputs.sha }}
         run: |
-          docker buildx imagetools inspect ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.resolve.outputs.sha }}
+          set -euo pipefail
+          image="$REGISTRY/$IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$REVISION" > index.json
+          index=$(sha256sum index.json | cut -d' ' -f1)
+          arm=$(jq -er '[.manifests[] | select(.platform.os=="linux" and
+            .platform.architecture=="arm64" and
+            .annotations["vnd.docker.reference.type"]!="attestation-manifest")] |
+            select(length==1) | .[0].digest | select(test("^sha256:[0-9a-f]{64}$"))' index.json)
+          docker pull --platform linux/arm64 "$image@$arm"
+          docker image inspect "$image@$arm" |
+            jq -e --arg rev "$REVISION" --arg index "sha256:$index" --arg arm "$arm" '
+              select(length==1) | .[0] |
+              select(.Os=="linux" and .Architecture=="arm64" and
+                .Config.Labels["org.opencontainers.image.revision"]==$rev and
+                (.Size | type=="number" and .>0 and floor==.)) |
+              {revision:$rev, index:$index, manifest:$arm, size:.Size}' > arm64.json
+          docker buildx imagetools inspect --raw "$image:$REVISION" | cmp index.json -
+
+      - name: Save ARM64 deployment receipt
+        uses: actions/upload-artifact@v7
+        with:
+          name: flight-arm64-${{ github.run_attempt }}
+          path: arm64.json
+          if-no-files-found: error
+          retention-days: 90
