@@ -20,14 +20,6 @@
     {
       "tool": "knip",
       "mode": "all",
-      "file": "apps/web/package.json",
-      "kind": "dependencies",
-      "name": "@prisma/client",
-      "reason": "Generated Prisma clients import this runtime; generated files are excluded from the tracked source graph."
-    },
-    {
-      "tool": "knip",
-      "mode": "all",
       "file": "apps/web/src/lib/scraper/cli-models.ts",
       "kind": "binaries",
       "name": "codex",
