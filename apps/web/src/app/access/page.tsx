@@ -4,6 +4,7 @@ import { sanitizeNext } from '@/lib/safe-next';
 import { sharedAccessStore } from '@/lib/sidedoor/access/service';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { robots: { index: false, follow: false } };
 
 export default async function AccessPage({ searchParams }: { searchParams: Promise<{ next?: string; mode?: string }> }) {
   const params = await searchParams;

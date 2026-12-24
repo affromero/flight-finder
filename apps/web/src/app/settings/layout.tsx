@@ -4,6 +4,7 @@
 // statically prerendered at build time with the default theme baked in, and it
 // visibly mismatches every other (dynamic) page.
 export const dynamic = 'force-dynamic';
+export const metadata = { robots: { index: false, follow: false } };
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return children;
