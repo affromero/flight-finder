@@ -14,6 +14,8 @@ const isSelfHosted = process.env.SELF_HOSTED === 'true';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://flight-finder.org'),
+  // './' is the page being served. A self-hosted instance has its own address and names none.
+  ...(isSelfHosted ? {} : { alternates: { canonical: './' } }),
   title: {
     default: 'Flight Finder: Flight, hotel and rental car price tracking',
     template: '%s | Flight Finder',

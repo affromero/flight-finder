@@ -23,6 +23,9 @@ for (const asset of ['maplibre-gl-worker.mjs', 'maplibre-gl-shared.mjs']) {
 const nextConfig = {
   env: { NEXT_PUBLIC_MAPLIBRE_VERSION: mapVersion },
   output: 'standalone',
+  // Next may stream slow metadata into <body>. Google accepts a canonical link
+  // only inside <head>, so wait for it.
+  htmlLimitedBots: /.*/,
   outputFileTracingRoot: repoRoot,
   outputFileTracingIncludes: {
     '/*': [

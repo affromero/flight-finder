@@ -30,13 +30,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     {
       url: 'https://flight-finder.org',
-      lastModified: new Date(),
       changeFrequency: 'weekly',
       priority: 1,
     },
     {
       url: 'https://flight-finder.org/explore',
-      lastModified: new Date(),
       changeFrequency: 'daily',
       priority: 0.9,
     },

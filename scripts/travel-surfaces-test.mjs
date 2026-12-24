@@ -80,6 +80,35 @@ async function capture(page, name) {
 
 function pass(name) { passed.push(name); console.log(`PASS ${name}`); }
 
+// Both servers run the same build, so an answer fixed at build time is wrong for one of them.
+async function checkSearchEngineRules(publicUrl, privateUrl) {
+  const get = async (url, path) => {
+    const response = await fetch(url + path, { redirect: 'manual', headers: { 'user-agent': 'Googlebot/2.1' } });
+    assert.equal(response.status, 200, `${path} answers`);
+    return response.text();
+  };
+  const tag = (html, pattern) => html.slice(0, html.indexOf('</head>')).match(pattern)?.[1];
+  const canonical = html => tag(html, /<link rel="canonical" href="([^"]+)"/);
+  const robots = html => tag(html, /<meta name="robots" content="([^"]+)"/);
+
+  const publicRules = await get(publicUrl, '/robots.txt');
+  assert.match(publicRules, /^Sitemap: https:\/\/flight-finder\.org\/sitemap\.xml$/m);
+  assert.doesNotMatch(publicRules, /^Disallow: \/$/m);
+  const privateRules = await get(privateUrl, '/robots.txt');
+  assert.match(privateRules, /^Disallow: \/$/m);
+  assert.doesNotMatch(privateRules, /^Sitemap:/m);
+
+  for (const [path, address] of [['/', ''], ['/?prefill=JFK', ''], ['/explore', '/explore'], ['/download', '/download']]) {
+    const html = await get(publicUrl, path);
+    assert.equal(canonical(html), `https://flight-finder.org${address}`, `${path} names its own address`);
+    assert.equal(robots(html), undefined, `${path} may be indexed`);
+  }
+  for (const path of ['/access', '/access/security', '/settings', '/cars/location-data']) {
+    assert.match(robots(await get(publicUrl, path)) ?? '', /noindex/, `${path} stays out of the index`);
+  }
+  assert.equal(canonical(await get(privateUrl, '/access')), undefined, 'A private instance does not name the public site');
+}
+
 async function json(response, status = 200) {
   assert.equal(response.status(), status, await response.text());
   return (await response.json()).data;
@@ -100,6 +129,8 @@ try {
   await db.query(`INSERT INTO "ExtractionConfig" (id,"setupComplete",enabled,"updatedAt") VALUES ('singleton',true,false,now()) ON CONFLICT (id) DO UPDATE SET "setupComplete" = true, enabled = false, "updatedAt" = now()`);
   const publicUrl = await startServer('public', 3015, false);
   const privateUrl = await startServer('private', 3016, true);
+  await checkSearchEngineRules(publicUrl, privateUrl);
+  pass('search engines: robots.txt, canonical addresses and pages kept out of the index');
   for (const locale of ['en', 'es', 'pt', 'de', 'fr']) {
     const t = await messages(locale);
     const ctx = await context(publicUrl, locale);
