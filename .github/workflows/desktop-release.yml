@@ -101,7 +101,7 @@ jobs:
           clean('src-tauri/target');"
 
       - name: Build native installers without publishing
-        uses: tauri-apps/tauri-action@v1.0.0
+        uses: tauri-apps/tauri-action@v1.0.1
         with:
           projectPath: apps/desktop
           args: ${{ matrix.args }}
