@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: affromero/repo-maintenance@fde76e9ca72cd8066aee470501cb83bb6c698201 # v1.0.19
+      - uses: affromero/repo-maintenance@de0590e8ba5b7756dc847fe2f2b114641994fdf5 # v1.0.21
         with:
           rust-paths: 'apps/desktop/src-tauri'
           prepare: 'npx prisma generate --schema=apps/web/prisma/schema.prisma'
