@@ -19,7 +19,7 @@ flight-finder.org {
 		-Server
 	}
 
-	@static path /_next/static/* /favicon.ico /robots.txt
+	@static path /_next/static/* /favicon.ico
 	header @static Cache-Control "public, max-age=31536000, immutable"
 
 	encode gzip zstd
