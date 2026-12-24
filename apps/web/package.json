@@ -18,12 +18,12 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "better-sqlite3": "^13.2.0",
-    "ioredis": "^6.1.1",
+    "ioredis": "^6.2.0",
     "maplibre-gl": "^6.22.0",
     "mmdb-lib": "3.0.5",
-    "next": "^16.5.1",
-    "next-intl": "^4.17.2",
-    "nodemailer": "^10.6.6",
+    "next": "^16.5.3",
+    "next-intl": "^4.17.4",
+    "nodemailer": "^10.6.7",
     "playwright": "^1.66.0",
     "plotly.js": "npm:plotly.js-basic-dist-min@3.5.1",
     "qrcode": "^1.5.4",
@@ -37,7 +37,7 @@
     "undici": "^8.14.1"
   },
   "devDependencies": {
-    "@copilotkit/aimock": "^1.50.3",
+    "@copilotkit/aimock": "^1.59.2",
     "@eslint/js": "^10.0.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -46,13 +46,13 @@
     "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "eslint": "^10.16.0",
-    "jsdom": "^31.1.0",
+    "eslint": "^10.17.0",
+    "jsdom": "^31.3.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^5.0.1"
   }
 }
