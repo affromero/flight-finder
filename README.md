@@ -328,7 +328,7 @@ Flight Finder exists because the data is useful to *you* -- just not to the comp
 
 - **Natural language search** -- `"NYC to Paris around June 15 +/- 3 days"`
 - **Price evolution charts** -- see how fares move over days and weeks
-- **Shareable links** -- send `/q/abc123` to anyone, no login required
+- **Shareable links** -- send `/q/abc123` to anyone, no login required, kept out of search results
 - **Direct booking links** -- click any data point to go straight to the airline
 - **Airline comparison** -- see which carriers are cheapening vs. getting expensive
 - **VPN price comparison** -- test the myth: do prices change when you browse from different countries?
