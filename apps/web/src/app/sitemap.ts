@@ -1,18 +1,16 @@
 import type { MetadataRoute } from 'next';
 import { prisma } from '@/lib/prisma';
-import { flightDayStart } from '@/lib/criteria/flight-expiry';
 
 export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  // Only routes the operator publishes. A visitor's own tracker shows where and
+  // when that person plans to travel, so its page also asks to stay unlisted.
   const queries = await prisma.query.findMany({
     where: {
       active: true,
       firstViewedAt: { not: null },
-      OR: [
-        { isSeed: true },
-        { dateFrom: { gte: flightDayStart() } },
-      ],
+      isSeed: true,
     },
     select: {
       id: true,

@@ -66,6 +66,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title,
       description,
     },
+    // The link is meant for the people it is sent to, not for search results.
+    ...(!query.isSeed && { robots: { index: false, follow: false } }),
   };
 }
 
