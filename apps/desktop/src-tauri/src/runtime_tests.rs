@@ -176,16 +176,20 @@ fn tunnel_url_ignores_documentation_links_before_the_assigned_address() {
     assert!(tunnel_url("https://trycloudflare.com.evil.test").is_none());
 }
 
+/// Write a script that the code under test can run. A shell writes it, because
+/// a file this process has open for writing is inherited by every command that
+/// another test starts at that moment. Linux refuses to run it until then.
 #[cfg(unix)]
 fn shell_fixture(dir: &Path, name: &str, script: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    let mut file = fs::File::create(&path).unwrap();
-    file.write_all(format!("#!/bin/sh\n{script}\n").as_bytes())
+    let written = Command::new("sh")
+        .arg("-c")
+        .arg(r##"printf '#!/bin/sh\n%s\n' "$1" > "$0" && chmod 755 "$0""##)
+        .arg(&path)
+        .arg(script)
+        .status()
         .unwrap();
-    file.sync_all().unwrap();
-    drop(file);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(written.success());
     path
 }
 
@@ -350,9 +354,8 @@ fn local_only_verification_checks_all_published_bindings_from_the_container_runt
         runtime: runtime.clone(),
         prefix: vec![],
     };
-    assert!(verify_binding(&compose, &fixture.0, true)
-        .unwrap_err()
-        .contains("does not match"));
+    let refusal = verify_binding(&compose, &fixture.0, true).unwrap_err();
+    assert!(refusal.contains("does not match"), "{refusal}");
     shell_fixture(
         &fixture.0,
         "runtime",
