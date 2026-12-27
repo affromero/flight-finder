@@ -90,8 +90,7 @@ npm run ci                     # lint + typecheck + test + build (both web and c
 | `api/account/settings/route.ts` | GET/PATCH — current user's preferences |
 | `api/alerts/route.ts` | GET — active queries with their current low-price alert state (scoped in multi user mode) |
 | `api/airports/route.ts` | GET — airport autocomplete search against bundled IATA dataset |
-| `api/analytics/track/route.ts` | POST — internal analytics write endpoint; middleware calls fire-and-forget; gated by ADMIN_SESSION_SECRET |
-| `api/analytics/event/route.ts` | POST — record a page-engagement event (scroll depth, dwell time) from the client |
+| `api/analytics/event/route.ts` | POST: count a page once the browser shows it, with its time and scroll depth (hosted instance only). The middleware counts robots |
 | `api/community/register/route.ts` | POST — mint a community API key (rate limited; COMMUNITY_REGISTRATION_OPEN must be true) |
 | `api/community/ingest/route.ts` | POST — accept a batch of price snapshots from a registered community node (API key auth) |
 | `api/community/routes/route.ts` | GET — list all routes that have community snapshot data (cached 5 min) |

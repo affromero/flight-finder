@@ -38,7 +38,8 @@ function getSqlite(): Database.Database {
         bot_score INTEGER NOT NULL DEFAULT 1,
         duration_ms INTEGER,
         scroll_depth REAL,
-        meta TEXT
+        meta TEXT,
+        view_id TEXT
       );
 
       CREATE TABLE IF NOT EXISTS daily_stats (
@@ -80,6 +81,13 @@ function getSqlite(): Database.Database {
     }
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_page_events_is_bot ON page_events(is_bot)');
+
+    // Migration: add the id a browser gives each page it shows
+    if (!colNames.has('view_id')) {
+      db.exec('ALTER TABLE page_events ADD COLUMN view_id TEXT');
+    }
+
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_page_events_view_id ON page_events(view_id)');
 
     // Migration: add bot_score column and backfill from is_bot + duration_ms
     if (!colNames.has('bot_score')) {
