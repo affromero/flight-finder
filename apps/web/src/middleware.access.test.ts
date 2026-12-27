@@ -164,7 +164,6 @@ describe("shared middleware admission", () => {
     "/api/version",
     "/api/cron/scrape",
     "/api/community/ingest",
-    "/api/analytics/track",
     "/sw.js",
     "/manifest.json",
     "/icon-192.png",

@@ -78,6 +78,7 @@ const BOT_SIGNATURES: BotSignature[] = [
   // AI scrapers (additional)
   { token: 'meta-externalagent', category: 'scraper', name: 'Meta External Agent' },
   { token: 'meta-externalfetcher', category: 'scraper', name: 'Meta External Fetcher' },
+  { token: 'meta-webindexer', category: 'scraper', name: 'Meta Web Indexer' },
   { token: 'facebookbot', category: 'scraper', name: 'FacebookBot' },
   { token: 'oai-searchbot', category: 'scraper', name: 'OAI SearchBot' },
   { token: 'chatgpt-user', category: 'scraper', name: 'ChatGPT-User' },
@@ -100,6 +101,10 @@ const BOT_SIGNATURES: BotSignature[] = [
   { token: 'axios/', category: 'malicious', name: 'Axios' },
   { token: 'node-fetch', category: 'malicious', name: 'node-fetch' },
   { token: 'undici', category: 'malicious', name: 'Undici' },
+
+  // Robots give the address of their operator. Browsers never do.
+  { token: 'http://', category: 'crawler', name: 'Other Robot' },
+  { token: 'https://', category: 'crawler', name: 'Other Robot' },
 ];
 
 const NOT_A_BOT: BotClassification = { isBot: false, category: null, name: null };

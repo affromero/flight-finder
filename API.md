@@ -14,7 +14,7 @@ Auth requirements depend on mode and endpoint family:
 - `/api/admin/*` routes require an admin session cookie.
 - `/api/queries/{id}/notifications` and `/api/queries/{id}/alerts` require the tracker owner's selected profile,
   an admin session, or the matching tracker capability, within the instance's access rules.
-- `/api/analytics/track` is gated to internal callers via `ADMIN_SESSION_SECRET`.
+- `/api/analytics/event` counts the pages that browsers show. It answers 404 on self-hosted instances.
 - `/api/community/ingest` requires a registered community API key.
 - `/api/community/register` requires `COMMUNITY_REGISTRATION_OPEN=true` and passes rate limiting.
 - In multi user mode (`ExtractionConfig.multiUserMode = true`), `POST /api/queries`, `GET /api/alerts`, `GET /api/queries/active`, and `POST /api/queries/{id}/scrape` require a valid user session.

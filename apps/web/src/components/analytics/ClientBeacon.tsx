@@ -3,41 +3,64 @@
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 
+const HEARTBEAT_MS = 30 * 1000;
+const MAX_DURATION_MS = 30 * 60 * 1000;
+
+/** Counts a page once somebody can see it. Pages that Next.js loads ahead are never counted. */
 export function ClientBeacon() {
   const pathname = usePathname();
-  const startTimeRef = useRef(Date.now());
-  const maxScrollRef = useRef(0);
+  const isFirstPage = useRef(true);
 
   useEffect(() => {
-    startTimeRef.current = Date.now();
-    maxScrollRef.current = 0;
+    const referrer = isFirstPage.current ? document.referrer.slice(0, 1024) : undefined;
+    isFirstPage.current = false;
+    // Browsers offer crypto.randomUUID only over https.
+    if (pathname.startsWith('/admin') || !window.isSecureContext) return;
 
-    function handleScroll() {
-      const scrollHeight = document.documentElement.scrollHeight - window.innerHeight;
-      if (scrollHeight > 0) {
-        const depth = window.scrollY / scrollHeight;
-        maxScrollRef.current = Math.max(maxScrollRef.current, Math.min(depth, 1));
-      }
+    const viewId = crypto.randomUUID();
+    let shownFor = 0;
+    let shownSince: number | null = null;
+    let scrollDepth = 0;
+
+    function measureScroll() {
+      const height = document.documentElement.scrollHeight - window.innerHeight;
+      const depth = height > 0 ? window.scrollY / height : 1;
+      scrollDepth = Math.max(scrollDepth, Math.min(Math.max(depth, 0), 1));
     }
 
-    function sendBeacon() {
-      if (document.visibilityState === 'hidden') {
-        const duration = Date.now() - startTimeRef.current;
-        const scrollDepth = Math.round(maxScrollRef.current * 100) / 100;
+    function report() {
+      const now = performance.now();
+      const wasShown = shownSince !== null;
+      if (shownSince !== null) shownFor += now - shownSince;
+      shownSince = document.visibilityState === 'visible' ? now : null;
+      // Nothing new from a page in the background.
+      if (!wasShown && shownSince === null) return;
 
-        navigator.sendBeacon(
-          '/api/analytics/event',
-          JSON.stringify({ path: pathname, duration, scrollDepth }),
-        );
-      }
+      measureScroll();
+      navigator.sendBeacon(
+        '/api/analytics/event',
+        JSON.stringify({
+          viewId,
+          path: pathname,
+          duration: Math.min(Math.round(shownFor), MAX_DURATION_MS),
+          scrollDepth: Math.round(scrollDepth * 100) / 100,
+          referrer,
+        }),
+      );
     }
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    document.addEventListener('visibilitychange', sendBeacon);
+    report();
+    const heartbeat = window.setInterval(report, HEARTBEAT_MS);
+    window.addEventListener('scroll', measureScroll, { passive: true });
+    window.addEventListener('pagehide', report);
+    document.addEventListener('visibilitychange', report);
 
     return () => {
-      window.removeEventListener('scroll', handleScroll);
-      document.removeEventListener('visibilitychange', sendBeacon);
+      report();
+      window.clearInterval(heartbeat);
+      window.removeEventListener('scroll', measureScroll);
+      window.removeEventListener('pagehide', report);
+      document.removeEventListener('visibilitychange', report);
     };
   }, [pathname]);
 

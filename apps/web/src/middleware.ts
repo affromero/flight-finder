@@ -4,6 +4,8 @@ import {
   classifyByHeaders,
   isMaliciousPath,
 } from "@/lib/analytics/bots";
+import { trackRobot } from "@/lib/analytics/track";
+import { getClientIp } from "@/lib/trusted-ip";
 import {
   sharedAccess,
   sharedAccessStore,
@@ -21,7 +23,6 @@ const sharedDevices = new DeviceService({
 const GATE_EXEMPT_EXACT = new Set([
   "/api/health",
   "/api/version",
-  "/api/analytics/track",
   "/api/cron/scrape",
   "/api/community/register",
   "/api/community/ingest",
@@ -198,72 +199,30 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // --- Analytics tracking (flight-finder.org only) ---
+  // --- Analytics (flight-finder.org only) ---
+  // Browsers report the pages they show (ClientBeacon). Requests say nothing about
+  // people, because Next.js loads linked pages ahead. They only tell about robots.
   const userAgent = request.headers.get("user-agent") || "";
-
-  // Skip tracking for self-hosted, admin pages, API routes, empty UAs
   if (
     !isSelfHosted &&
     !pathname.startsWith("/admin") &&
     !pathname.startsWith("/api/") &&
     userAgent
   ) {
-    // When TRUSTED_FORWARDED_FOR=false there is no trusted proxy, so the
-    // x-forwarded-for header is attacker-controllable. Collapse to a constant
-    // rather than letting callers mint arbitrary analytics IP buckets.
-    // Mirrors the same guard in lib/trusted-ip.ts (which cannot be imported
-    // here because the Edge runtime does not support all Node.js modules).
-    const ip =
-      process.env.TRUSTED_FORWARDED_FOR === "false"
-        ? "unknown"
-        : request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-          request.headers.get("x-real-ip") ||
-          "127.0.0.1";
-
-    // Classify bot: UA match → 3, missing browser headers → 2, default → 1
-    const bot = classifyBot(userAgent);
-    let botScore = 1;
-    if (bot.isBot) {
-      botScore = 3;
-    } else {
-      const headerScore = classifyByHeaders(request.headers);
-      if (headerScore > 0) botScore = headerScore;
-    }
-
-    // Extract referrer (only external)
-    const refHeader = request.headers.get("referer") || "";
-    let referrer: string | undefined;
-    try {
-      if (refHeader) {
-        const refUrl = new URL(refHeader);
-        const reqHost = request.nextUrl.host;
-        if (refUrl.host !== reqHost) {
-          referrer = refHeader;
-        }
-      }
-    } catch {
-      // Invalid referrer URL — ignore
-    }
-
-    // Fire-and-forget to internal tracking API (avoids importing Node.js-only
-    // modules here). The shared secret proves the call originates from the
-    // middleware so the public route can reject direct internet writes while
-    // still trusting the real client IP and bot score we computed above.
-    const trackUrl = new URL("/api/analytics/track", request.url);
-    fetch(trackUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-internal-token": process.env.ADMIN_SESSION_SECRET ?? "",
-      },
-      body: JSON.stringify({
-        path: pathname,
-        ip,
-        userAgent,
-        referrer,
+    const botScore = classifyBot(userAgent).isBot
+      ? 3
+      : classifyByHeaders(request.headers);
+    if (botScore >= 2)
+      trackRobot(
+        {
+          path: pathname,
+          ip: getClientIp(request),
+          userAgent,
+          host: request.headers.get("host") ?? request.nextUrl.host,
+          referrer: request.headers.get("referer") ?? undefined,
+        },
         botScore,
-      }),
-    }).catch(() => {});
+      );
   }
 
   return NextResponse.next();
