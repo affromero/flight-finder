@@ -4,13 +4,15 @@ import { isIP } from 'node:net';
 import { dirname, join } from 'node:path';
 import { Reader, type CountryResponse } from 'mmdb-lib';
 
+const require = createRequire(import.meta.url);
+
 let database: Reader<CountryResponse> | undefined;
 
 function countryDatabase(): Reader<CountryResponse> {
   if (database) return database;
   // Resolved while running. A bundler would put a module number in place of the path.
   const packageDirectory = dirname(
-    createRequire(import.meta.url).resolve(
+    require.resolve(
       /* turbopackIgnore: true */ '@ip-location-db/geolite2-country-mmdb/package.json',
     ),
   );
