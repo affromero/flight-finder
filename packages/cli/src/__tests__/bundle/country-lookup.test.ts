@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,12 +15,11 @@ let folder = '';
 
 afterEach(() => rm(folder, { recursive: true, force: true }));
 
-async function bundle(noExternal: string[]) {
+async function bundle() {
   await build({
     config: false,
     entry: { lookup: join(root, 'apps/web/src/lib/country-lookup.ts') },
     format: ['esm'],
-    noExternal,
     outDir: folder,
     outExtension: () => ({ js: '.mjs' }),
     silent: true,
@@ -37,14 +37,16 @@ async function countries() {
 it('finds the country database from the bundled tool', async () => {
   // Inside the package, so the bundle finds its dependencies like the shipped one does.
   folder = await mkdtemp(join(cli, '.bundle-test-'));
-  await bundle([]);
+  await bundle();
   expect(await countries()).toBe('US US');
 });
 
 it('finds the country database where the image has only the file of it', async () => {
-  // Outside of the repository, because Node also looks in the folders above.
   folder = await mkdtemp(join(tmpdir(), 'country-lookup-'));
-  await bundle(['mmdb-lib']);
+  // Node also looks in the folders above, so none of them may have the package.
+  const { resolve: find } = createRequire(join(folder, 'lookup.mjs'));
+  expect(() => find('@ip-location-db/geolite2-country-mmdb/package.json')).toThrow('Cannot find module');
+  await bundle();
   const database = 'node_modules/@ip-location-db/geolite2-country-mmdb';
   await mkdir(join(folder, database), { recursive: true });
   await copyFile(join(root, database, 'geolite2-country.mmdb'), join(folder, database, 'geolite2-country.mmdb'));

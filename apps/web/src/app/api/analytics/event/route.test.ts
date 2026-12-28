@@ -46,6 +46,7 @@ beforeEach(() => {
   getRawDb().exec('DELETE FROM page_events; DELETE FROM daily_salts;');
   boundary.counts.clear();
   boundary.down = false;
+  vi.stubEnv('TRUSTED_FORWARDED_FOR', 'true');
 });
 afterEach(() => {
   vi.useRealTimers();
