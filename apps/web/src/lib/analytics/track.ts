@@ -35,6 +35,19 @@ function externalReferrer({ referrer, host }: PageRequest): string | null {
   return /^https?:$/.test(url.protocol) && url.host !== host ? url.href.slice(0, MAX_REFERRER) : null;
 }
 
+let countriesMissing = false;
+
+/** Pages count without a country as well. The log says once why it is missing. */
+function countryOf(ip: string): string | null {
+  try {
+    return lookupCountry(ip);
+  } catch (err) {
+    if (!countriesMissing) console.error('[analytics] Countries are missing:', err);
+    countriesMissing = true;
+    return null;
+  }
+}
+
 function insertEvent(request: PageRequest, botScore: number, viewId: string | null): void {
   const { path, ip } = request;
   const userAgent = request.userAgent.slice(0, MAX_USER_AGENT);
@@ -42,13 +55,6 @@ function insertEvent(request: PageRequest, botScore: number, viewId: string | nu
   const browser = parser.getBrowser().name || 'Unknown';
   const os = parser.getOS().name || 'Unknown';
   const device = parseDevice(parser.getDevice().type);
-
-  let country: string | null = null;
-  try {
-    country = lookupCountry(ip);
-  } catch {
-    // Country lookup is optional for analytics.
-  }
 
   getRawDb().prepare(
     `INSERT INTO page_events (timestamp, type, path, referrer, visitor_id, session_id, user_agent, browser, os, device, country, is_bot, bot_score, view_id)
@@ -63,7 +69,7 @@ function insertEvent(request: PageRequest, botScore: number, viewId: string | nu
     browser,
     os,
     device,
-    country,
+    countryOf(ip),
     botScore >= 2 ? 1 : 0,
     botScore,
     viewId,

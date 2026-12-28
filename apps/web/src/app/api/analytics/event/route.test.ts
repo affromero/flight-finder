@@ -46,6 +46,7 @@ beforeEach(() => {
   getRawDb().exec('DELETE FROM page_events; DELETE FROM daily_salts;');
   boundary.counts.clear();
   boundary.down = false;
+  vi.stubEnv('TRUSTED_FORWARDED_FOR', 'true');
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -64,6 +65,14 @@ it('counts a shown page once and keeps its longest time and deepest scroll', asy
   expect(rows()).toEqual([
     { path: '/explore', referrer: null, duration_ms: 42_000, scroll_depth: 0.8, bot_score: 0, device: 'desktop' },
   ]);
+});
+
+it('stores the country of a visitor, and none for an address without one', async () => {
+  await send(view(), { ip: '8.8.8.8' });
+  await send(view(), { ip: '2001:4860:4860::8888' });
+  await send(view(), { ip: '192.0.2.1' });
+  const countries = getRawDb().prepare('SELECT country FROM page_events ORDER BY id').pluck().all();
+  expect(countries).toEqual(['US', 'US', null]);
 });
 
 it('counts the same page again when it is opened again', async () => {
