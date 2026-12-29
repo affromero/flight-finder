@@ -724,6 +724,17 @@ The built-in cron (default: every 3 hours) handles step 3 automatically. You onl
 
 ## Rate limits
 
+A household can have up to ten failed password attempts in 15 minutes.
+With `TRUSTED_FORWARDED_FOR=true`, up to five can come from one IPv4
+address or IPv6 /64. Another network can still sign in while the household
+has attempts left. A blocked password request returns `429` with a
+`Retry-After` delay in seconds. Existing sessions and passkeys still work.
+
+Enable this only when a trusted proxy handles all traffic and overwrites
+`X-Forwarded-For` with one visitor IP. A missing or invalid address, a list
+of addresses or a `CF-Worker` header means a failure counts only toward
+the household total for this window. Separate per-minute limits still apply.
+
 - Parse: No limit (bounded by LLM cost)
 - Query creation: No limit
 - Scrape trigger: One at a time (subsequent calls queue)

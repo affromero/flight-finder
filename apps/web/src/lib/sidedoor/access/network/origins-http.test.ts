@@ -27,10 +27,60 @@ beforeEach(async () => {
   vi.stubEnv('SIDEDOOR_PASSWORD_ORIGINS', '[]');
   boundary.publicBaseUrl = null;
   boundary.fixture!.reset();
+  boundary.fixture!.advance(61_000);
   const owner = await boundary.fixture!.issue('owner', true);
   await boundary.fixture!.access.configureHousehold(owner, password);
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe('household password limits', () => {
+  const origin = 'http://localhost:3003';
+  const address = '203.0.113.55';
+  const visitor = { 'x-forwarded-for': address };
+
+  async function failFive(headers: Record<string, string>) {
+    for (let i = 0; i < 5; i++) {
+      expect((await enter(origin, headers, 'incorrect password')).status).toBe(401);
+    }
+  }
+
+  it('reserves attempts for other networks and releases the first network after 15 minutes', async () => {
+    vi.stubEnv('TRUSTED_FORWARDED_FOR', 'true');
+    await failFive(visitor);
+    boundary.fixture!.advance(61_000);
+    const blocked = await enter(origin, { 'x-forwarded-for': '::ffff:203.0.113.55' });
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(60);
+    expect(blocked.headers.has('set-cookie')).toBe(false);
+    expect((await enter(origin, { 'x-forwarded-for': '203.0.113.56' })).status).toBe(200);
+    expect((await enter(origin, visitor)).status).toBe(429);
+
+    boundary.fixture!.advance(14 * 60_000);
+    expect((await enter(origin, visitor)).status).toBe(200);
+  });
+
+  it('charges the household even when the address cannot be verified', async () => {
+    vi.stubEnv('TRUSTED_FORWARDED_FOR', 'true');
+    await failFive({ 'x-forwarded-for': '2001:db8:1::1' });
+    expect((await enter(origin, { 'x-forwarded-for': '2001:db8:1::2' })).status).toBe(429);
+    await failFive({});
+    expect((await enter(origin, visitor)).status).toBe(429);
+  });
+
+  const unverified: { trust: string | undefined; headers: Record<string, string> }[] = [
+    { trust: undefined, headers: visitor },
+    { trust: 'false', headers: visitor },
+    { trust: 'true', headers: { 'x-real-ip': address } },
+    { trust: 'true', headers: { 'x-forwarded-for': `${address}, 203.0.113.56` } },
+    { trust: 'true', headers: { ...visitor, 'cf-worker': 'worker.example' } },
+  ];
+  it.each(unverified)('ignores unverified addresses ($trust, $headers)', async ({ trust, headers }) => {
+    vi.stubEnv('TRUSTED_FORWARDED_FOR', trust);
+    await failFive(headers);
+    vi.stubEnv('TRUSTED_FORWARDED_FOR', 'true');
+    expect((await enter(origin, visitor)).status).toBe(200);
+  });
+});
 
 describe('installed address admission', () => {
   it.each(['http://localhost:3003', 'http://localhost:3098', 'http://127.0.0.1:3098', 'http://192.168.1.50:3098', 'http://[::1]:3098'])('issues a reusable session at %s when explicitly configured', async origin => {
