@@ -1,7 +1,7 @@
 import { createAccessHandler } from "thesidedoor-core/access/http";
 import { DeviceService } from "thesidedoor-core/access";
 import { prisma } from "@/lib/prisma";
-import { getForwardedClientIp } from "@/lib/trusted-ip";
+import { getForwardedClientIp, getHouseholdClientIp } from "@/lib/trusted-ip";
 import { sharedAccess, sharedProfiles, SHARED_SESSION_COOKIE } from "./service";
 import { accessOrigins } from './network/configuration';
 
@@ -29,7 +29,8 @@ export async function accessHandler() {
     cookieName: SHARED_SESSION_COOKIE,
   });
   return async (request: Request, action: string) => {
-    const response = await handler(request, action, getForwardedClientIp(request));
+    const client = action === 'household' ? getHouseholdClientIp(request) : getForwardedClientIp(request);
+    const response = await handler(request, action, client);
     if (response.status !== 403 || action !== 'household' || request.method !== 'POST') return response;
     const headers = new Headers(request.headers);
     headers.set('content-type', 'application/json');

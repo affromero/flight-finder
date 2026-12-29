@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { getClientIp, getForwardedClientIp } from './trusted-ip';
+import { getClientIp, getForwardedClientIp, getHouseholdClientIp } from './trusted-ip';
 
 function makeRequest(headers: Record<string, string>): Request {
   return new Request('http://localhost/', { headers });
@@ -38,6 +38,17 @@ describe('getClientIp (trusted proxy, default)', () => {
     delete process.env.TRUSTED_FORWARDED_FOR;
     expect(getClientIp(makeRequest({}))).toBe('127.0.0.1');
   });
+});
+
+describe('getHouseholdClientIp', () => {
+  it.each(['not-an-address', '203.0.113.7:8000', '2001:db8::1%en0', '203.0.113.7, 203.0.113.8'])(
+    'ignores %s even if a fallback header is present',
+    value => {
+      process.env.TRUSTED_FORWARDED_FOR = 'true';
+      const request = makeRequest({ 'x-forwarded-for': value, 'x-real-ip': '203.0.113.7' });
+      expect(getHouseholdClientIp(request)).toBeUndefined();
+    },
+  );
 });
 
 describe('getForwardedClientIp', () => {

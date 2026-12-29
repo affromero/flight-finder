@@ -49,6 +49,24 @@ describe.skipIf(!databaseUrl)('shared access with PostgreSQL', () => {
     return token;
   }
 
+  it('retains household network limits and sessions across service restarts', async () => {
+    const owner = await claimAdmin();
+    const source = '203.0.113.5';
+    for (let i = 0; i < 5; i++) {
+      await expect(service.enterHousehold('incorrect password', 'Browser', undefined, source))
+        .rejects.toMatchObject({ code: 'unauthorized' });
+    }
+
+    const { FlightFinderAccessStore } = await import('./access-store');
+    const restarted = new AccessService({ store: new FlightFinderAccessStore() });
+    const enter = (address: string) => restarted.enterHousehold('owner account password', 'Browser', undefined, address);
+    await expect(enter(source)).rejects.toMatchObject({ code: 'rate_limited' });
+    const session = await enter('203.0.113.6');
+    expect((await service.authenticate(session)).principal).toBeNull();
+    expect((await restarted.authenticate(owner, true)).principal?.name).toBe('owner');
+    await expect(enter(source)).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+
   it('starts schedulers only after canonical access initialization', async () => {
     vi.stubEnv('NEXT_RUNTIME', 'nodejs');
     const { register } = await import('@/instrumentation');

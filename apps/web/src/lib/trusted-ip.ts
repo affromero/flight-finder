@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { NextRequest } from 'next/server';
 
 /**
@@ -21,7 +22,8 @@ import type { NextRequest } from 'next/server';
  *     rate limiting instead of handing each spoofed header its own per-IP
  *     bucket, which would let an attacker rotate the header to bypass the limit.
  *
- * Returns a string suitable for use as a rate-limit key component.
+ * Household passwords require explicit trust and a single address. See
+ * getHouseholdClientIp below.
  */
 
 const UNTRUSTED_FALLBACK = 'unknown';
@@ -43,6 +45,14 @@ function readForwardedHeaders(headers: Headers): string | undefined {
 export function getForwardedClientIp(request: Request | NextRequest): string | undefined {
   if (process.env.TRUSTED_FORWARDED_FOR === 'false') return undefined;
   return readForwardedHeaders(request.headers);
+}
+
+/** Use only a single address overwritten by the trusted proxy. */
+export function getHouseholdClientIp(request: Request): string | undefined {
+  if (process.env.TRUSTED_FORWARDED_FOR !== 'true' || request.headers.has('cf-worker')) return undefined;
+  const address = request.headers.get('x-forwarded-for')?.trim();
+  if (!address || address.includes('%') || !isIP(address)) return undefined;
+  return address;
 }
 
 export function getClientIp(request: Request | NextRequest): string {

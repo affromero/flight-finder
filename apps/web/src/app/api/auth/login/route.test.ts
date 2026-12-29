@@ -71,6 +71,7 @@ describe('profile login through shared access', () => {
     expect((await POST(request({ username: 'missing', password: 'wrong' }))).status).toBe(429);
   });
   it('limits the eleventh sign-in from one address across accounts and routes', async () => {
+    vi.stubEnv('TRUSTED_FORWARDED_FOR', 'true');
     const address = '203.0.113.7';
     for (let i = 0; i < 10; i++) expect((await attempt(i, address)).status).toBe(401);
 
