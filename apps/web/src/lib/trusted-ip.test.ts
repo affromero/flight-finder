@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { getClientIp } from './trusted-ip';
+import { getClientIp, getForwardedClientIp } from './trusted-ip';
 
 function makeRequest(headers: Record<string, string>): Request {
   return new Request('http://localhost/', { headers });
@@ -37,6 +37,26 @@ describe('getClientIp (trusted proxy, default)', () => {
   it('uses a loopback fallback when no forwarding headers exist', () => {
     delete process.env.TRUSTED_FORWARDED_FOR;
     expect(getClientIp(makeRequest({}))).toBe('127.0.0.1');
+  });
+});
+
+describe('getForwardedClientIp', () => {
+  it('returns the address the proxy forwarded, loopback included', () => {
+    delete process.env.TRUSTED_FORWARDED_FOR;
+    expect(getForwardedClientIp(makeRequest({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1' }))).toBe('203.0.113.7');
+    expect(getForwardedClientIp(makeRequest({ 'x-real-ip': '127.0.0.1' }))).toBe('127.0.0.1');
+  });
+
+  it('returns nothing when the request carries no forwarded address', () => {
+    delete process.env.TRUSTED_FORWARDED_FOR;
+    expect(getForwardedClientIp(makeRequest({}))).toBeUndefined();
+    expect(getForwardedClientIp(makeRequest({ 'x-real-ip': ' ' }))).toBeUndefined();
+  });
+
+  it('returns nothing without a trusted proxy, whatever the headers claim', () => {
+    process.env.TRUSTED_FORWARDED_FOR = 'false';
+    expect(getForwardedClientIp(makeRequest({ 'x-forwarded-for': '9.9.9.9' }))).toBeUndefined();
+    expect(getForwardedClientIp(makeRequest({ 'x-real-ip': '9.9.9.9' }))).toBeUndefined();
   });
 });
 
