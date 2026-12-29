@@ -4,6 +4,7 @@ import { OptimisticStateStore, type StateSnapshot } from 'thesidedoor-core/stora
 /** Replace only persistence. Session verification and authorization use the shipped package. */
 export function createAccessFixture() {
   let snapshot: StateSnapshot | null = null;
+  let ahead = 0;
   const store = new OptimisticStateStore({
     initial: initialAccessState,
     parse: value => accessStateSchema.parse(value),
@@ -16,11 +17,13 @@ export function createAccessFixture() {
       },
     },
   });
-  const access = new AccessService({ store });
+  const access = new AccessService({ store, now: () => Date.now() + ahead });
   return {
     access,
     profiles: new HouseholdProfileService(access),
     reset() { snapshot = null; },
+    /** Move the service clock forward. Limits counted per minute live in the service, not in the store. */
+    advance(ms: number) { ahead += ms; },
     async issue(id: string, owner = false) {
       return store.transact(state => {
         if (!state.principals.some(principal => principal.id === id)) state.principals.push({

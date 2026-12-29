@@ -26,15 +26,23 @@ import type { NextRequest } from 'next/server';
 
 const UNTRUSTED_FALLBACK = 'unknown';
 
-function readForwardedHeaders(headers: Headers): string {
+function readForwardedHeaders(headers: Headers): string | undefined {
   const forwarded = headers.get('x-forwarded-for');
   const firstHop = forwarded?.split(',')[0]?.trim();
   if (firstHop) return firstHop;
 
-  const realIp = headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
+  return headers.get('x-real-ip')?.trim() || undefined;
+}
 
-  return '127.0.0.1';
+/**
+ * The visitor address a trusted proxy supplied, or undefined when there is
+ * none: no trusted proxy in front of the app, or no forwarding header on the
+ * request. Use it where an unknown visitor must not share a bucket with
+ * everyone else.
+ */
+export function getForwardedClientIp(request: Request | NextRequest): string | undefined {
+  if (process.env.TRUSTED_FORWARDED_FOR === 'false') return undefined;
+  return readForwardedHeaders(request.headers);
 }
 
 export function getClientIp(request: Request | NextRequest): string {
@@ -46,5 +54,5 @@ export function getClientIp(request: Request | NextRequest): string {
     return UNTRUSTED_FALLBACK;
   }
 
-  return readForwardedHeaders(request.headers);
+  return readForwardedHeaders(request.headers) ?? '127.0.0.1';
 }

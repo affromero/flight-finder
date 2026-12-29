@@ -20,15 +20,23 @@ vi.mock('@/lib/sidedoor/access/service', async () => {
   return { sharedAccess: fixture.access, sharedProfiles: fixture.profiles, SHARED_SESSION_COOKIE: 'ft-session' };
 });
 import { POST } from './route';
+import { POST as accessPost } from '@/app/api/access/[action]/route';
 
 const request = (body: unknown, origin = 'http://localhost:3003') => new Request('http://localhost:3003/api/auth/login', {
   method: 'POST', headers: { origin, host: 'localhost:3003', 'content-type': 'application/json', cookie: boundary.token ? `ft-session=${boundary.token}` : '' },
   body: JSON.stringify(body),
 });
 
+function attempt(index: number, address?: string) {
+  const req = request({ username: `missing-${index}`, password: 'wrong' });
+  if (address) req.headers.set('x-forwarded-for', address);
+  return POST(req);
+}
+
 beforeEach(async () => {
   vi.stubEnv('SELF_HOSTED', 'true'); vi.stubEnv('REDIS_URL', '');
-  boundary.fixture!.reset(); boundary.token = ''; boundary.multiUser = true; boundary.lookups = 0;
+  boundary.fixture!.reset(); boundary.fixture!.advance(61_000);
+  boundary.token = ''; boundary.multiUser = true; boundary.lookups = 0;
   const access = boundary.fixture!.access;
   await access.claimOwner(await access.issueOperatorToken(), 'Owner', 'owner password for testing', 'household');
   await access.store.transact(state => { state.principals.push({ id: 'member', name: 'Member', role: 'member', passwordHash: null, epoch: 0, createdAt: Date.now() }); });
@@ -61,6 +69,32 @@ describe('profile login through shared access', () => {
   it('bounds unknown-account attempts', async () => {
     for (let index = 0; index < 10; index++) expect((await POST(request({ username: 'missing', password: 'wrong' }))).status).toBe(401);
     expect((await POST(request({ username: 'missing', password: 'wrong' }))).status).toBe(429);
+  });
+  it('limits the eleventh sign-in from one address across accounts and routes', async () => {
+    const address = '203.0.113.7';
+    for (let i = 0; i < 10; i++) expect((await attempt(i, address)).status).toBe(401);
+
+    const limited = await attempt(10, address);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await attempt(10, '203.0.113.8')).status).toBe(401);
+
+    const origin = 'http://localhost:3003';
+    const household = new Request(`${origin}/api/access/household`, {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', 'x-forwarded-for': address },
+      body: JSON.stringify({ password: 'wrong' }),
+    });
+    const refused = await accessPost(household, { params: Promise.resolve({ action: 'household' }) });
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+  it.each([
+    { trust: 'true', address: undefined },
+    { trust: 'false', address: '203.0.113.9' },
+  ])('does not group sign-ins without a trusted address (trust=$trust)', async ({ trust, address }) => {
+    vi.stubEnv('TRUSTED_FORWARDED_FOR', trust);
+    for (let i = 0; i < 11; i++) expect((await attempt(i, address)).status).toBe(401);
   });
   it('switches from Admin to a member without another password', async () => {
     boundary.token = await boundary.fixture!.access.enterHousehold('owner password for testing');
