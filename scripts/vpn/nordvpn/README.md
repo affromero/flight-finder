@@ -1,20 +1,6 @@
-# Try NordVPN with Flight Finder
+# Try NordVPN on Unraid
 
-Use your NordVPN subscription to check a US connection, a switch to Germany and a reconnect. The trial runs in two temporary containers. Your NAS and other apps keep their normal routes.
-
-## Unraid
-
-Leave Docker running. You can try this without installing Flight Finder. The [Unraid terminal](https://docs.unraid.net/unraid-os/system-administration/advanced-tools/command-line-interface/) runs as root. Review the [launcher](unraid/run.sh) before running it. No Git, Node.js or Tailscale setup is needed.
-
-### 1. Find your NordVPN service credentials
-
-Sign in to [Nord Account](https://my.nordaccount.com/) in a separate tab. Select **NordVPN → Advanced settings → Set up NordVPN manually**. Complete any email verification there. Keep the **Service credentials** tab open. [NordVPN’s illustrated guide](https://support.nordvpn.com/hc/en-us/articles/47830508425745-How-to-set-up-an-OpenVPN-manual-connection-to-NordVPN-with-Gluetun) shows where to look.
-
-### 2. Run one block on the NAS
-
-Open the Unraid web interface in another tab. Click **`>_`** at the top right or select **Tools → Open Terminal**. Use the NAS terminal, outside any container.
-
-Copy the entire block below, including both parentheses. Paste it once and press Enter. It downloads and checks a fixed version of the test before running it. It checks Docker and VPN support before asking for credentials. The first download can take a few minutes.
+In Unraid, open **Tools → Open Terminal**. Use the copy button below, paste once and press Enter. The [launcher](unraid/run.sh) runs as root.
 
 ```bash
 (
@@ -29,19 +15,20 @@ Copy the entire block below, including both parentheses. Paste it once and press
 )
 ```
 
-### 3. Paste each value at its prompt
+At the two prompts, paste your [NordVPN service username and password](https://support.nordvpn.com/hc/en-us/articles/19685514639633-How-to-find-your-service-credentials-for-manual-NordVPN-setup) one at a time. Press Enter after each. Both stay hidden. Never paste credentials at a shell prompt.
 
-| Wait until you see | What to do |
-| --- | --- |
-| `Service username:` | Copy **Username** from Service credentials. Paste once and press Enter. |
-| `Service password:` | Copy **Password** from the same tab. Paste once and press Enter. |
-| `4/4` | Keep the terminal open for up to six minutes. Press Ctrl+C to cancel. |
+The trial connects in the US, switches to Germany, reconnects and removes its containers. Flight Finder can stay running.
 
-**Both fields stay blank as you paste.** Never paste either value at a normal shell prompt like `root@tower:~#`. If the trial stops early, stop there. Keep your regular Nord Account email and password out of the terminal.
+Reply in [#393](https://github.com/affromero/flight-finder/issues/393) with **passed** or the step that failed. Keep credentials, screenshots and logs private.
 
-### 4. Tell me the result
+<details>
+<summary>Where do I find the terminal and service credentials?</summary>
 
-Wait for the trial to remove its containers. Reply in [#393](https://github.com/affromero/flight-finder/issues/393) with just the line starting with **NordVPN trial passed** or **Check failed**. If neither appears, tell me which step you reached. Keep credentials, IP addresses, screenshots and logs private.
+- **Unraid**. Leave Docker running. Open the [NAS terminal](https://docs.unraid.net/unraid-os/system-administration/advanced-tools/command-line-interface/) with the **`>_`** button at the top right. Stay outside the containers. You can try this without installing Flight Finder, Git, Node.js or Tailscale.
+- **Nord Account**. In a separate tab, sign in to [Nord Account](https://my.nordaccount.com/). Choose **NordVPN → Advanced settings → Set up NordVPN manually → Service credentials**. Complete any email verification there. Keep your regular account email and password out of the terminal.
+- **Hidden prompts**. Copy **Username** at `Service username:` and **Password** at `Service password:`. The terminal stays blank as you paste. The initial download can take a few minutes. Allow up to six minutes for the connection checks. Press Ctrl+C to cancel.
+
+</details>
 
 <details>
 <summary>What runs on the NAS and what the checks cover</summary>
