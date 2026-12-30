@@ -12,11 +12,13 @@ const launcher = fileURLToPath(new URL('./run.sh', import.meta.url));
 const probe = fileURLToPath(new URL('./probe.ts', import.meta.url));
 
 test('the NAS refuses noninteractive use and missing or invalid revisions before setup', () => {
+  const secret = randomBytes(12).toString('hex');
   for (const args of [[], ['--live'], ['--live', 'main'], ['--live', 'a'.repeat(40)]]) {
-    const result = spawnSync('bash', [launcher, ...args], { encoding: 'utf8', timeout: 3000 });
+    const result = spawnSync('bash', [launcher, ...args], { input: secret + '\n', encoding: 'utf8', timeout: 3000 });
     assert.equal(result.status, 2);
     assert.match(result.stdout, /No trial started/);
-    assert.doesNotMatch(result.stdout, /Docker|username/);
+    assert.doesNotMatch(result.stdout + result.stderr, /Docker|username|password/);
+    assert.ok(!(result.stdout + result.stderr).includes(secret));
   }
 });
 

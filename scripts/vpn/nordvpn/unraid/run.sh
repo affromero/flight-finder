@@ -6,7 +6,7 @@ set -euo pipefail
 umask 077
 export LC_ALL=C
 
-if [[ $# != 2 || $1 != --live || ! $2 =~ ^[0-9a-f]{40}$ || ! -t 0 || ! -t 1 ]]; then
+if [[ $# != 2 || $1 != --live || ! $2 =~ ^[0-9a-f]{40}$ || ! -t 0 || ! -t 1 || ! -t 2 ]]; then
   echo 'No trial started. Follow the Unraid steps in the NordVPN guide.'
   exit 2
 fi
@@ -112,14 +112,23 @@ engine build --network=none --quiet --file "$src/unraid/Dockerfile" --tag "$imag
 built=yes
 engine run "${common[@]}" "${locked[@]}" --init --network=none "$image" --check
 
+# Read in a subshell with normal signal handling. A Ctrl+C between the
+# prompt and read can otherwise leave the parent waiting with a pending trap.
+read_service() {
+  trap - HUP INT TERM
+  local value
+  IFS= read -rs -p "$1: " value || return $?
+  printf '%s' "$value"
+}
+
 stage='service credentials'
 echo '3/4  Use the two values under NordVPN > Manual setup > Service credentials.'
 echo 'Both fields are hidden. Press Enter after each one. Ctrl+C cancels.'
 unset vpn_user vpn_pass api_key
-IFS= read -rs -p 'Service username: ' vpn_user
+vpn_user=$(read_service 'Service username')
 echo
 [[ $vpn_user =~ ^[!-~]{8,128}$ && $vpn_user != *@* ]] || fail 'Use the service username. Keep your email private.'
-IFS= read -rs -p 'Service password: ' vpn_pass
+vpn_pass=$(read_service 'Service password')
 echo
 [[ $vpn_pass =~ ^[!-~]{8,128}$ ]] || fail 'Check the service password.'
 api_key=$(random_hex 32)
