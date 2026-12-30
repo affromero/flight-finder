@@ -1,40 +1,27 @@
-# ExpressVPN sidecar for VPN country-switching
-#
-# Usage:
-#   docker compose -f docker-compose.prod.yml -f docker-compose.vpn.yml up -d
-#
-# Requirements:
-#   - ExpressVPN subscription + activation code
-#   - Set EXPRESSVPN_CODE in ~/.flight-finder/.env
-#
-# The sidecar exposes:
-#   - SOCKS5 proxy on port 1080 (internal only, used by Playwright)
-#   - REST API on port 8000 (internal only, used by Fairtrail to switch countries)
-#
-# Fairtrail connects Playwright through socks5://expressvpn:1080 when scraping
-# with VPN enabled. Country switching is done via the REST API.
-
+# Only the ExpressVPN service gets access to the tunnel and the activation code.
+# The activation code belongs only in .env.expressvpn as CODE, with mode 0600.
 services:
   expressvpn:
-    image: docker.io/misioslav/expressvpn:latest
-    container_name: flight-finder-expressvpn
+    image: docker.io/misioslav/expressvpn:14.4.0.16799@sha256:fc6b68583b774e4a7352f429cdae89d0d89a745195e140f54bc2e653b0976130
+    platform: linux/amd64
     restart: unless-stopped
-    cap_add:
-      - NET_ADMIN
+    cap_add: [NET_ADMIN, SYS_PTRACE]
     devices:
       - /dev/net/tun:/dev/net/tun
+    networks: [expressvpn]
+    env_file: .env.expressvpn
     environment:
-      - ACTIVATION_CODE=${EXPRESSVPN_CODE}
-      - SERVER=smart
-      - PROTOCOL=auto
-      - SOCKS_ENABLED=true
-      - SOCKS_PORT=1080
-      - API_ENABLED=true
-      - API_PORT=8000
-      - HEALTHCHECK=true
-      - NETWORK=on
-    stdin_open: true
-    tty: true
+      SERVER: smart
+      PROTOCOL: auto
+      NETWORK: "on"
+      SOCKS: "on"
+      SOCKS_PORT: "1080"
+      SOCKS_LOGS: "false"
+      CONTROL_SERVER: "on"
+      CONTROL_PORT: "8000"
+      CONTROL_AUTH_TYPE: api_key
+      CONTROL_API_KEY: ${EXPRESSVPN_CONTROL_KEY:?Missing ExpressVPN control key}
+      CONTROL_AUTH_ROUTES: "GET /v1/status,GET /v1/servers,GET /v1/publicip/ip,POST /v1/connect,POST /v1/disconnect"
     healthcheck:
       test: ["CMD", "expressvpnctl", "status"]
       interval: 30s
@@ -42,9 +29,13 @@ services:
       retries: 3
 
   web:
+    networks: [default, expressvpn]
     environment:
-      - EXPRESSVPN_API_URL=http://expressvpn:8000
-      - EXPRESSVPN_SOCKS_URL=socks5://expressvpn:1080
-    depends_on:
-      expressvpn:
-        condition: service_healthy
+      EXPRESSVPN_CODE: ""
+      EXPRESSVPN_API_URL: http://expressvpn:8000
+      EXPRESSVPN_SOCKS_URL: socks5://expressvpn:1080
+      EXPRESSVPN_CONTROL_KEY: ${EXPRESSVPN_CONTROL_KEY:?Missing ExpressVPN control key}
+
+networks:
+  expressvpn:
+    driver: bridge

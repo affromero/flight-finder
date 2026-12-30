@@ -2,18 +2,18 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VpnPreferences, type VpnReadiness } from './VpnPreferences';
+import { VpnPreferences, useVpnReadiness, type VpnReadiness } from './VpnPreferences';
 
 const patches: Record<string, unknown>[] = [];
 let patchStatus: number, readinessFails: boolean, networkFails: boolean, delayed: Promise<void> | undefined;
 function Wrapper({ provider: initial = 'none', status = null }: { provider?: string; status?: VpnReadiness | null }) {
   const [provider, setProvider] = useState(initial);
   const [countries, setCountries] = useState(['US']);
-  const [current, setCurrent] = useState(status);
+  const current = useVpnReadiness(status);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   return <><VpnPreferences provider={provider} countries={countries} revision={{ updatedAt: '2026-10-06T00:00:00Z', providerRevision: 1 }}
-    onProviderChange={setProvider} onCountriesChange={setCountries} onSaved={() => setSaved(true)} onStatus={setCurrent} status={current} onBusyChange={setBusy} />
+    onProviderChange={setProvider} onCountriesChange={setCountries} onSaved={() => setSaved(true)} refresh={current.refresh} status={current.status} onBusyChange={setBusy} />
     {saved && <output>Persisted preferences</output>}<button disabled={busy}>Other configuration save</button></>;
 }
 beforeEach(() => {
@@ -75,6 +75,15 @@ describe('VPN preference controls', () => {
     expect(screen.getByLabelText('Comparison countries')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Other configuration save' })).toBeDisabled();
     await act(async () => finish()); await screen.findByText('VPN configured');
+  });
+  it.each([
+    { configured: false, ready: false, connected: false, label: 'Not set up' },
+    { configured: true, ready: false, connected: false, label: 'Container unavailable' },
+    { configured: true, ready: true, connected: false, label: 'VPN ready' },
+    { configured: true, ready: true, connected: true, label: 'Connected' },
+  ])('reports $label for the selected ExpressVPN configuration', ({ configured, ready, connected, label }) => {
+    render(<Wrapper provider="expressvpn" status={{ provider: 'expressvpn', configured, sidecarRunning: ready, ready, connected }} />);
+    expect(screen.getByRole('status')).toHaveTextContent(label);
   });
   it('does not show another provider readiness for the selected provider', () => {
     render(<Wrapper provider="mullvad" status={{ provider: 'expressvpn', configured: true, sidecarRunning: true, ready: true }} />);

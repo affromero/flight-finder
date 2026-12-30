@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { createRequestAccessFixture } from '@/test/access-fixture';
 import type { createStateBoundary } from '@/test/state-fixture';
 const persistence = vi.hoisted(() => ({ state: null as ReturnType<typeof createStateBoundary> | null, config: null as Record<string, unknown> | null }));
@@ -393,6 +393,40 @@ describe('PATCH /api/admin/config — provider API keys (#149)', () => {
       expect(json.data[has]).toBe(true);
       expect(JSON.stringify(json.data)).not.toContain(secret);
     });
+  });
+});
+
+describe('ExpressVPN activation storage', () => {
+  beforeEach(() => {
+    mockFindFirst.mockResolvedValue(null);
+    mockUpsert.mockImplementation((args: { update: Record<string, unknown> }) => Promise.resolve({ id: 'singleton', ...args.update }));
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('rejects a first activation code in the app', async () => {
+    const response = await PATCH(patchRequest({ vpnProvider: 'expressvpn', vpnActivationCode: 'sample-code' }));
+    expect(response.status).toBe(400);
+    expect(await response.text()).not.toContain('sample-code');
+    expect(persistence.config).toBeNull();
+  });
+
+  it('refuses to enable an unconfigured ExpressVPN provider', async () => {
+    const response = await PATCH(patchRequest({ vpnProvider: 'expressvpn' }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/installer/);
+  });
+
+  it('can select the container without copying or replacing an existing activation code', async () => {
+    vi.stubEnv('EXPRESSVPN_CONTROL_KEY', 'c3'.repeat(32));
+    mockFindFirst.mockResolvedValue({ vpnActivationCode: 'existing-ciphertext' });
+    const response = await PATCH(patchRequest({ vpnProvider: 'expressvpn' }));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data).toMatchObject({ hasVpnActivationCode: true, expressVpnManaged: true });
+    expect(JSON.stringify(body)).not.toContain('existing-ciphertext');
+    expect(JSON.stringify(body)).not.toContain('c3'.repeat(32));
+    expect((await PATCH(patchRequest({ vpnActivationCode: 'sample-code' }))).status).toBe(400);
+    expect(persistence.config?.vpnActivationCode).toBe('existing-ciphertext');
   });
 });
 

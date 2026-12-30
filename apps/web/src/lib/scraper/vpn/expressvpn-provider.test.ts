@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { socksFixture } from '@/test/vpn/socks';
 import { ExpressVpnProvider } from './expressvpn-provider';
 
 const lookupCountry = vi.hoisted(() => vi.fn());
@@ -63,6 +64,7 @@ describe('VPN status observations', () => {
   });
   it.each([
     { connected: false, server: '', status: 'ExpressVPN not running' },
+    { connected: false, server: '', status: 'Not logged in.\n\nNetwork Lock: enabled when connected\nSplit Tunnel: disabled' },
     { connected: false, server: '', status: '' },
     { connected: 'false', server: '', status: 'Disconnected' },
     { connected: true, server: '', status: 'Connected' },
@@ -96,6 +98,19 @@ describe('verified VPN mutations', () => {
     await expect(provider.connect('GB')).resolves.toBe(true);
     expect(http.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([
       ['http://vpn.test/v1/connect', expect.objectContaining({ body: '{"server":"uk-london"}', headers: { 'Content-Type': 'application/json' } })],
+    ]);
+  });
+  it.each([
+    ['US', 'usa-new-york'], ['US', 'us-new-york'], ['DE', 'germany-frankfurt-1'],
+    ['KR', 'south-korea-2'], ['SG', 'singapore-cbd'], ['IN', 'india-(via-uk)'],
+    ['HK', 'hong-kong-2'], ['FR', 'france-paris-2'],
+  ])('connects %s to an exact advertised region %s', async (code, region) => {
+    lookupCountry.mockReturnValue(code);
+    responses(modernStatus(false), JSON.stringify(['smart', region + '-other', region]), '{"success":true}',
+      JSON.stringify({ connected: true, server: region, status: 'Connected' }), '{"public_ip":"203.0.113.8"}');
+    await expect(provider.connect(code)).resolves.toBe(true);
+    expect(http.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([
+      ['http://vpn.test/v1/connect', expect.objectContaining({ body: JSON.stringify({ server: region }) })],
     ]);
   });
   it('selects a numbered modern region only when advertised by the sidecar', async () => {
@@ -171,5 +186,72 @@ describe('verified VPN mutations', () => {
     const result = expect(provider.connect('GB')).rejects.toThrow(/timed out/);
     await vi.advanceTimersByTimeAsync(45_000);
     await result;
+  });
+});
+
+describe('authenticated ExpressVPN container', () => {
+  function container() {
+    vi.stubEnv('EXPRESSVPN_API_URL', 'http://expressvpn:8000');
+    vi.stubEnv('EXPRESSVPN_SOCKS_URL', 'socks5://expressvpn:1080');
+    vi.stubEnv('EXPRESSVPN_CONTROL_KEY', 'c3'.repeat(32));
+    return new ExpressVpnProvider();
+  }
+
+  it('authenticates the whole country switch and stop without exposing credentials in the URL, body or public state', async ({ onTestFinished }) => {
+    vi.useRealTimers();
+    const proxy = await socksFixture();
+    onTestFinished(proxy.close);
+    vi.stubEnv('EXPRESSVPN_API_URL', 'http://127.0.0.1:8000');
+    vi.stubEnv('EXPRESSVPN_SOCKS_URL', proxy.url);
+    vi.stubEnv('EXPRESSVPN_CONTROL_KEY', 'c3'.repeat(32));
+    const vpn = new ExpressVpnProvider();
+    vi.stubEnv('EXPRESSVPN_CONTROL_KEY', 'd8'.repeat(32));
+    responses(modernStatus(false), '["uk-london"]', '{"success":true}', modernStatus(true),
+      '{"public_ip":"203.0.113.8"}', modernStatus(true), '{"success":true}', modernStatus(false));
+    expect(await vpn.connect('GB')).toBe(true);
+    await vpn.disconnect();
+    expect(vpn.isSystemWide()).toBe(false);
+    expect(vpn.getProxyUrl()).toBe(proxy.url);
+    expect(JSON.stringify(vpn)).not.toContain('c3'.repeat(32));
+    for (const [url, options] of http.mock.calls) {
+      expect(new Headers(options?.headers).get('X-API-Key')).toBe('c3'.repeat(32));
+      expect(options?.redirect).toBe('error');
+      expect([url, options?.body].join(' ')).not.toContain('c3'.repeat(32));
+    }
+  });
+
+  it.each([
+    ['EXPRESSVPN_CONTROL_KEY', ''],
+    ['EXPRESSVPN_CONTROL_KEY', 'invalid'],
+    ['EXPRESSVPN_SOCKS_URL', ''],
+    ['EXPRESSVPN_SOCKS_URL', 'socks5://another.test:1080'],
+    ['EXPRESSVPN_API_URL', 'http://expressvpn:8000@another.test'],
+    ['EXPRESSVPN_API_URL', 'http://another.test:8000'],
+  ])('refuses an incomplete or mismatched managed endpoint %s', (name, value) => {
+    container();
+    vi.stubEnv(name, value);
+    expect(() => new ExpressVpnProvider()).toThrow(/configuration/);
+    expect(http).not.toHaveBeenCalled();
+  });
+
+  it('requires an explicit bridge address for a system-wide VPN', () => {
+    vi.stubEnv('EXPRESSVPN_API_URL', '');
+    vi.stubEnv('EXPRESSVPN_SOCKS_URL', '');
+    expect(() => new ExpressVpnProvider()).toThrow(/configuration/);
+    vi.stubEnv('EXPRESSVPN_API_URL', 'http://host.docker.internal:8000');
+    expect(new ExpressVpnProvider().isSystemWide()).toBe(true);
+  });
+
+  it('never sends a legacy bridge command to a managed container', async () => {
+    const vpn = container();
+    responses('Not connected');
+    await expect(vpn.connect('US')).rejects.toThrow(/status/);
+    expect(http.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('honors cancellation before contacting the controller', async () => {
+    const vpn = container();
+    await expect(vpn.getStatus(AbortSignal.abort(Error('cancelled')))).rejects.toThrow('cancelled');
+    expect(http).not.toHaveBeenCalled();
   });
 });

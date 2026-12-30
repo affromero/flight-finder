@@ -75,13 +75,38 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (/hydration|did not match|server rendered|minified react/i.test(message.text())) errors.push(message.text()); });
   await page.goto(origin + '/settings'); await page.getByRole('heading', { name: 'VPN Price Comparison' }).waitFor();
-  const section = page.locator('div').filter({ has: page.getByRole('heading', { name: 'VPN Price Comparison', exact: true }) }).filter({ has: page.locator('#vpn-activation-input') }).last();
+  const section = page.getByRole('heading', { name: 'VPN Price Comparison', exact: true }).locator('..');
   await mkdir(screenshots, { recursive: true });
   if (beforeMode) {
     await section.screenshot({ path: join(screenshots, 'flight-mullvad-before.png') });
     console.log('PASS baseline VPN settings screenshot');
   } else {
+    await section.getByRole('button', { name: /ExpressVPN/ }).click();
+    assert.equal(await page.getByLabel('VPN provider').inputValue(), 'expressvpn');
+    await section.getByText(/Choose ExpressVPN in the installer/).waitFor();
+    assert.equal(await section.locator('#vpn-activation-input').count(), 0);
+    const refused = await fetch(origin + '/api/admin/config', {
+      method: 'PATCH', headers, body: JSON.stringify({ vpnActivationCode: 'sample-only', vpnProvider: 'expressvpn' }),
+    });
+    assert.equal(refused.status, 400);
+    assert.deepEqual((await pool.query('SELECT "vpnProvider","vpnActivationCode" FROM "ExtractionConfig" WHERE id=$1', ['singleton'])).rows[0],
+      { vpnProvider: null, vpnActivationCode: null });
+    await pool.query('UPDATE "ExtractionConfig" SET "vpnActivationCode"=$1 WHERE id=$2', ['old-test-code', 'singleton']);
+    await page.reload();
+    await section.getByRole('button', { name: /Mullvad/ }).click();
+    await section.getByRole('button', { name: /ExpressVPN/ }).click();
+    assert.equal(await page.getByLabel('VPN provider').inputValue(), 'expressvpn');
     await page.getByLabel('VPN provider').selectOption('mullvad');
+    const change = section.getByRole('button', { name: 'Change', exact: true });
+    const field = section.locator('#vpn-activation-input');
+    await change.click();
+    await page.waitForFunction(() => document.activeElement?.id === 'vpn-activation-input');
+    await field.fill('discard-this-sample');
+    await section.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await change.evaluate(button => button === document.activeElement), true);
+    assert.equal(await field.count(), 0);
+    await change.click();
+    assert.equal(await field.inputValue(), '');
     await page.getByLabel('Comparison countries').fill('ZA');
     await page.getByRole('button', { name: 'Save VPN preferences' }).click();
     await page.getByText('Use two-letter country codes with supported browser profiles for Mullvad.').waitFor();
@@ -97,7 +122,7 @@ try {
       await release; await route.fulfill({ response });
     });
     await page.getByRole('button', { name: 'Save VPN preferences' }).click(); await paused;
-    assert.equal(await page.getByRole('button', { name: 'Save Code', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Update Code', exact: true }).isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
     assert.equal((await pool.query('SELECT "vpnProvider" FROM "ExtractionConfig" WHERE id=$1', ['singleton'])).rows[0].vpnProvider, 'mullvad');
     releaseResponse(); await page.getByText('VPN ready: DE, US', { exact: true }).waitFor(); await page.unroute('**/api/admin/config');
@@ -112,19 +137,23 @@ try {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('Failed to fetch', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).isDisabled(), false);
-    assert.equal(await page.getByRole('button', { name: 'Save Code', exact: true }).isDisabled(), false);
+    assert.equal(await page.getByRole('button', { name: 'Update Code', exact: true }).isDisabled(), false);
     assert.equal(await page.getByRole('button', { name: 'Save VPN preferences' }).isDisabled(), false);
     await page.unroute('**/api/admin/config');
-    await page.locator('#vpn-activation-input').fill('');
+    await section.getByRole('button', { name: 'Cancel', exact: true }).click();
     await section.screenshot({ path: join(screenshots, 'flight-mullvad-desktop.png') });
     await page.setViewportSize({ width: 390, height: 1200 }); await section.screenshot({ path: join(screenshots, 'flight-mullvad-mobile.png') });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
     await page.reload(); await page.getByLabel('VPN provider').waitFor(); assert.equal(await page.getByLabel('VPN provider').inputValue(), 'mullvad');
     await page.getByText('VPN ready: DE, US', { exact: true }).waitFor();
+    await change.click();
     await page.locator('#vpn-activation-input').fill('browser-fixture-activation-not-a-live-code');
-    await page.getByRole('button', { name: 'Save Code', exact: true }).click();
+    await page.getByRole('button', { name: 'Update Code', exact: true }).click();
     await page.getByText('Preferences saved. VPN readiness could not be verified; check the sidecar and device access.').waitFor();
     assert.equal(await page.getByLabel('VPN provider').inputValue(), 'expressvpn');
+    const updated = (await pool.query('SELECT "vpnActivationCode" FROM "ExtractionConfig" WHERE id=$1', ['singleton'])).rows[0];
+    assert.ok(updated.vpnActivationCode && updated.vpnActivationCode !== 'old-test-code' && !updated.vpnActivationCode.includes('browser-fixture'));
+    assert.equal(await field.count(), 0);
     await page.getByLabel('VPN provider').selectOption('mullvad'); await page.getByRole('button', { name: 'Save VPN preferences' }).click();
     await page.getByText('VPN ready: DE, US', { exact: true }).waitFor();
     await writeFile(join(directory, 'fixture.json'), JSON.stringify({ status: initial(), malformed: true }));
@@ -140,7 +169,7 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
     }
     assert.deepEqual(errors, []);
-    console.log('PASS production VPN settings, actual API and PostgreSQL, delayed-response save fencing, unavailable countries, provider switching, explicit readiness failures and five localized mobile layouts');
+    console.log('PASS container-only setup, legacy replacement, production VPN settings, actual API and PostgreSQL, delayed-response save fencing, unavailable countries, provider switching, explicit readiness failures and five localized mobile layouts');
   }
 } catch (error) {
   if (page) await page.screenshot({ path: '/tmp/flight-mullvad-browser-failure.png', fullPage: true }).catch(() => undefined);

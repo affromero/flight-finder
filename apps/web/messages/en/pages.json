@@ -91,6 +91,8 @@
     "byoLlmHint": "Auto-detected during install. Zero config for CLI subscriptions.",
     "vpnTitle": "VPN Price Comparison",
     "tagSupported": "Supported",
+    "tagTailscale": "Tailscale add-on",
+    "tagUnavailable": "Unavailable",
     "tagComingSoon": "Coming soon",
     "customProxy": "Custom Proxy",
     "vpnHint": "Test the myth: do flight prices change when you browse from different countries?",

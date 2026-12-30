@@ -91,6 +91,8 @@
     "byoLlmHint": "Detectado automaticamente na instalação. Zero configuração para assinaturas de CLI.",
     "vpnTitle": "Comparação de Preços via VPN",
     "tagSupported": "Suportado",
+    "tagTailscale": "Adicional do Tailscale",
+    "tagUnavailable": "Indisponível",
     "tagComingSoon": "Em breve",
     "customProxy": "Proxy personalizado",
     "vpnHint": "Teste o mito: os preços dos voos mudam quando você navega de países diferentes?",

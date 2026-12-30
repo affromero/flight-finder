@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma, TravelAdmission, TravelLease } from '@/generated/prisma/client';
 import { TravelJobError } from './errors';
 import { interruptTravelRun } from './interruption';
+import { expressVpnConnection } from '../scraper/vpn/expressvpn/connection';
 import { tailscaleVpnConfig } from '../scraper/vpn/tailscale-config';
 
 export interface TravelLeaseToken { id: string; owner: string; generation: number; topologyVersion: number }
@@ -63,11 +64,13 @@ async function localTopology(tx: Prisma.TransactionClient) {
   const provider = config?.vpnProvider ?? 'none';
   if (!['none', 'expressvpn', 'mullvad'].includes(provider)) throw new TravelJobError('Unsupported VPN configuration', 503);
   const vpnEnabled = provider !== 'none';
-  let mullvad: ReturnType<typeof tailscaleVpnConfig> | undefined;
-  try { if (provider === 'mullvad') mullvad = tailscaleVpnConfig(); }
-  catch { throw new TravelJobError('Invalid VPN endpoint configuration', 503); }
-  const proxy = mullvad?.proxyUrl ?? (process.env.EXPRESSVPN_SOCKS_URL || null);
-  const endpoint = mullvad?.apiUrl ?? (process.env.EXPRESSVPN_API_URL || 'http://expressvpn:8000');
+  let connection: { apiUrl: string; proxyUrl?: string } | undefined;
+  try {
+    if (provider === 'mullvad') connection = tailscaleVpnConfig();
+    if (provider === 'expressvpn') connection = expressVpnConnection();
+  } catch { throw new TravelJobError('Invalid VPN endpoint configuration', 503); }
+  const proxy = connection?.proxyUrl ?? null;
+  const endpoint = connection?.apiUrl ?? '';
   if (vpnEnabled) {
     try {
       if (!['http:', 'https:'].includes(new URL(endpoint).protocol)) throw new Error('API protocol');

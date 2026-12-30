@@ -200,11 +200,11 @@ export default async function HomePage() {
                 </div>
                 <div className={styles.providerCard}>
                   <span className={styles.providerName}>NordVPN</span>
-                  <span className={styles.providerTag}>{t('tagComingSoon')}</span>
+                  <span className={styles.providerTag}>{t('tagUnavailable')}</span>
                 </div>
-                <div className={styles.providerCard}>
+                <div className={`${styles.providerCard} ${styles.providerFree}`}>
                   <span className={styles.providerName}>Mullvad</span>
-                  <span className={styles.providerTag}>{t('tagComingSoon')}</span>
+                  <span className={styles.providerTag}>{t('tagTailscale')}</span>
                 </div>
                 <div className={styles.providerCard}>
                   <span className={styles.providerName}>{t('customProxy')}</span>

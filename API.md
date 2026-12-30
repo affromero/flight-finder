@@ -579,6 +579,27 @@ Content-Type: application/json
 
 ### Admin endpoints
 
+#### ExpressVPN comparisons
+
+The [installer](README.md#expressvpn-setup) passes `CODE` only to the VPN container.
+`GET /api/admin/config` returns `expressVpnManaged` and `hasVpnActivationCode`.
+Neither the activation code nor the controller key is returned. Save
+`vpnProvider: "expressvpn"`, `vpnCountries`, `expectedUpdatedAt` and
+`expectedRevision` through `PATCH /api/admin/config`. Sending
+`vpnActivationCode` returns HTTP 400 unless an older, unmanaged installation
+already has a saved code.
+
+The dedicated service shares a private network with the web app.
+`EXPRESSVPN_CONTROL_KEY` authenticates requests to `http://expressvpn:8000`.
+The controller permits only status, region listing, public IP lookup, connect
+and disconnect. The browser uses `socks5://expressvpn:1080`. An incomplete
+managed configuration stops the comparison before any route change.
+
+`GET /api/vpn/status` reads the controller and negotiates SOCKS5 without
+switching countries. For ExpressVPN, `ready` can be true while `connected`
+is false. A failed check returns `ready: false` and an error. The worker
+verifies the exit country against the local IP database before a comparison.
+
 #### Mullvad comparisons through Tailscale
 
 Settings supports `none` (the existing default), `expressvpn` and `mullvad`.

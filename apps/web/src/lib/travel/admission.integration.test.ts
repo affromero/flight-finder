@@ -129,6 +129,17 @@ describe.skipIf(process.env.TRAVEL_INTEGRATION_TESTS !== '1')('persistent travel
     expect((await acquire()).id).toBe('browser');
     expect(await getTravelAdmission()).toMatchObject({ systemWide: false, vpnEnabled: true });
   });
+  it('refuses a managed container without a proxy before granting a system-wide lease', async () => {
+    await prisma.extractionConfig.update({ where: { id: 'singleton' }, data: { vpnProvider: 'expressvpn' } });
+    vi.stubEnv('EXPRESSVPN_API_URL', 'http://expressvpn:8000');
+    vi.stubEnv('EXPRESSVPN_CONTROL_KEY', 'c3'.repeat(32));
+    await expect(acquireTravelLease('vpn')).rejects.toMatchObject({ status: 503, message: 'Invalid VPN endpoint configuration' });
+    expect((await getTravelAdmission()).leases).toEqual([]);
+    vi.stubEnv('EXPRESSVPN_SOCKS_URL', 'socks5://expressvpn:1080');
+    expect((await acquire('vpn')).id).toBe('vpn');
+    expect((await acquire()).id).toBe('browser');
+    expect(await getTravelAdmission()).toMatchObject({ systemWide: false, vpnEnabled: true });
+  });
   it('quarantines conflicting replica endpoints without exposing credentials', async () => {
     await prisma.extractionConfig.update({ where: { id: 'singleton' }, data: { vpnProvider: 'expressvpn' } });
     await acquire();

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +x
 
 # Flight Finder — One-command installer
 # Usage: curl -fsSL https://flight-finder.org/install.sh | bash
@@ -344,6 +345,7 @@ fi
 # ---------------------------------------------------------------------------
 mkdir -p "$FLIGHT_FINDER_DIR"
 configure_install_network
+plan_install_vpn
 
 # When this install was migrated from ~/.fairtrail, keep `name: fairtrail` at
 # the top of the generated compose. That maps the project name back to the
@@ -404,6 +406,7 @@ services:
       - "\${HOST_BIND_ADDRESS:-0.0.0.0}:\${HOST_PORT:-3003}:3003"
     env_file: .env
     environment:
+      EXPRESSVPN_CODE: ""
       DATABASE_URL: postgresql://postgres:\${POSTGRES_PASSWORD:-postgres}@db:5432/flight_finder
       REDIS_URL: \${REDIS_URL:-redis://redis:6379}
       CHROME_PATH: /usr/bin/chromium-browser
@@ -641,84 +644,9 @@ if [ -n "$HOST_BIND_ADDRESS" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 6c. Optional: ExpressVPN for price comparison across countries
+# 6c. Store the optional activation code only for the VPN service.
 # ---------------------------------------------------------------------------
-printf "\n"
-printf "  ${BOLD}VPN Price Comparison (optional)${RESET}\n"
-printf "  ${DIM}Compare flight prices from different countries using ExpressVPN.${RESET}\n"
-printf "  ${DIM}Requires an ExpressVPN subscription.${RESET}\n"
-printf "\n"
-if [ "${FLIGHT_FINDER_YES:-}" = "1" ]; then
-  SETUP_VPN="n"
-else
-  printf "  Set up ExpressVPN? [y/N] "
-  read -r SETUP_VPN < /dev/tty
-fi
-if [ "$SETUP_VPN" = "y" ] || [ "$SETUP_VPN" = "Y" ]; then
-  printf "  Paste your activation code (from ${UNDERLINE}https://www.expressvpn.com/setup${RESET}): "
-  read -r EXPRESSVPN_CODE < /dev/tty
-  if [ -n "$EXPRESSVPN_CODE" ]; then
-    # Append to .env
-    {
-      echo ""
-      echo "# ExpressVPN (VPN price comparison)"
-      echo "EXPRESSVPN_CODE=${EXPRESSVPN_CODE}"
-    } >> "$FLIGHT_FINDER_DIR/.env"
-
-    # Generate docker-compose.vpn.yml
-    # Supply-chain note (INFRA-6/7): the expressvpn image is a community image
-    # that does not publish versioned tags, so :latest cannot be pinned to a
-    # specific digest here without breaking future updates. The container runs
-    # with NET_ADMIN and /dev/net/tun, which makes supply-chain trust important.
-    # Risk accepted: the image is optional, user-initiated, and protected by
-    # Docker Hub content trust if DOCKER_CONTENT_TRUST=1 is set. Pin to a digest
-    # manually once you have verified the image, or replace with an official
-    # ExpressVPN image if one becomes available.
-    cat > "$FLIGHT_FINDER_DIR/docker-compose.vpn.yml" << 'VPNYAML'
-services:
-  expressvpn:
-    image: docker.io/misioslav/expressvpn:latest
-    container_name: flight-finder-expressvpn
-    restart: unless-stopped
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    environment:
-      - ACTIVATION_CODE=${EXPRESSVPN_CODE}
-      - SERVER=smart
-      - PROTOCOL=auto
-      - SOCKS_ENABLED=true
-      - SOCKS_PORT=1080
-      - API_ENABLED=true
-      - API_PORT=8000
-      - HEALTHCHECK=true
-      - NETWORK=on
-    stdin_open: true
-    tty: true
-    healthcheck:
-      test: ["CMD", "expressvpnctl", "status"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-  web:
-    environment:
-      - EXPRESSVPN_API_URL=http://expressvpn:8000
-      - EXPRESSVPN_SOCKS_URL=socks5://expressvpn:1080
-    depends_on:
-      expressvpn:
-        condition: service_healthy
-VPNYAML
-    # Set COMPOSE_FILE so docker compose auto-includes vpn sidecar
-    export COMPOSE_FILE="docker-compose.yml:docker-compose.vpn.yml"
-    ok "VPN configured — sidecar will start automatically"
-  else
-    printf "  ${DIM}Skipped (no code entered)${RESET}\n"
-  fi
-else
-  printf "  ${DIM}Skipped${RESET}\n"
-fi
+write_install_vpn
 
 # ---------------------------------------------------------------------------
 # 7. Generate docker-compose.override.yml for CLI volume mounts
@@ -787,6 +715,10 @@ fi
 # 8. Pull image and start
 # ---------------------------------------------------------------------------
 cd "$FLIGHT_FINDER_DIR"
+select_install_compose
+if [ "$VPN_PLAN" != skip ]; then
+  $DC config >/dev/null 2>&1 || fail "Invalid ExpressVPN Compose configuration. Check the overlay and its private files."
+fi
 
 if [ "${FLIGHT_FINDER_SKIP_BUILD:-}" = "1" ]; then
   ok "Using existing image (build skipped)"
@@ -813,6 +745,11 @@ ACCESS_SETUP_REQUIRED=false
 if [ "${FLIGHT_FINDER_SKIP_START:-}" = "1" ]; then
   ok "Skipping container start (test mode)"
 else
+  # Catch an unsupported tunnel device or unavailable image before downtime.
+  if [ "$VPN_PLAN" != skip ]; then
+    $DC up -d --no-deps expressvpn ||
+      fail "Cannot start ExpressVPN. Check the image and /dev/net/tun. The installer left the web service running."
+  fi
   $DC stop web
   $DC up -d --no-recreate db redis
   if ! PREPARE_OUTPUT=$($DC run --rm --no-deps -e SIDEDOOR_PREPARE_ONLY=true web); then

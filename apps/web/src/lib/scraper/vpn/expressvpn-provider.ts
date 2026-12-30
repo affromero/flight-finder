@@ -1,10 +1,10 @@
 import { isIP } from 'node:net';
 import { lookupCountry } from '../../country-lookup';
+import { checkExpressProxy, expressVpnConnection, type ExpressVpnConnection } from './expressvpn/connection';
 import type { VpnProvider, VpnStatus } from './types';
 
 const POLL_INTERVAL_MS = 3000;
 const CONNECT_TIMEOUT_MS = 45000;
-const DEFAULT_API_URL = 'http://expressvpn:8000';
 
 /** Existing country preferences map to the same provider regions. */
 const EXPRESSVPN_SERVERS: Record<string, string> = {
@@ -12,28 +12,35 @@ const EXPRESSVPN_SERVERS: Record<string, string> = {
   NL: 'nlam', IE: 'ie', JP: 'jpto', KR: 'kr2', IN: 'inuk', AU: 'ausy',
   CA: 'cato', MX: 'mx', BR: 'br', AR: 'ar', CO: 'co', TH: 'th', SG: 'sgcb', HK: 'hk2',
 };
-const SIDECAR_REGIONS: Record<string, string> = {
-  US: 'us-new-york', GB: 'uk-london', DE: 'germany-frankfurt', FR: 'france-paris',
-  ES: 'spain-madrid', IT: 'italy-cosenza', NL: 'netherlands-amsterdam', IE: 'ireland',
-  JP: 'japan-tokyo', KR: 'south-korea', IN: 'india-via-uk', AU: 'australia-sydney',
-  CA: 'canada-toronto', MX: 'mexico', BR: 'brazil', AR: 'argentina', CO: 'colombia',
-  TH: 'thailand', SG: 'singapore', HK: 'hong-kong',
+// Prefer the advertised region corresponding to each legacy location above.
+const SIDECAR_REGIONS: Record<string, string[]> = {
+  US: ['usa-new-york', 'us-new-york'], GB: ['uk-london'],
+  DE: ['germany-frankfurt-1', 'germany-frankfurt'], FR: ['france-paris-2', 'france-paris'],
+  ES: ['spain-madrid'], IT: ['italy-cosenza'], NL: ['netherlands-amsterdam'], IE: ['ireland'],
+  JP: ['japan-tokyo'], KR: ['south-korea-2', 'south-korea'], IN: ['india-(via-uk)', 'india-via-uk'],
+  AU: ['australia-sydney'], CA: ['canada-toronto'], MX: ['mexico'], BR: ['brazil'], AR: ['argentina'],
+  CO: ['colombia'], TH: ['thailand'], SG: ['singapore-cbd', 'singapore'], HK: ['hong-kong-2', 'hong-kong'],
 };
 
-async function withDeadline<T>(milliseconds: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withDeadline<T>(milliseconds: number, caller: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  caller?.throwIfAborted();
   const controller = new AbortController();
+  const signal = caller ? AbortSignal.any([controller.signal, caller]) : controller.signal;
   const timeout = setTimeout(() => controller.abort(new Error('VPN operation timed out; network state is unconfirmed')), milliseconds);
   try {
-    const result = await work(controller.signal);
-    controller.signal.throwIfAborted();
+    const result = await work(signal);
+    signal.throwIfAborted();
     return result;
   } finally { clearTimeout(timeout); }
 }
 
-async function sidecarApi(apiUrl: string, path: string, signal: AbortSignal, method: 'GET' | 'POST' = 'GET', body?: string): Promise<string> {
+async function sidecarApi(connection: ExpressVpnConnection, path: string, signal: AbortSignal, method: 'GET' | 'POST' = 'GET', body?: string): Promise<string> {
   signal.throwIfAborted();
-  const res = await fetch(apiUrl + path, {
-    method, signal, redirect: 'error', ...(body === undefined ? {} : { body, headers: { 'Content-Type': 'application/json' } }),
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (connection.key) headers['X-API-Key'] = connection.key;
+  const res = await fetch(connection.apiUrl + path, {
+    method, signal, redirect: 'error', cache: 'no-store', headers, body,
   });
   if (!res.ok) {
     await res.body?.cancel();
@@ -62,8 +69,8 @@ function objectFrom(text: string): Record<string, unknown> {
   return raw as Record<string, unknown>;
 }
 
-async function readStatus(apiUrl: string, signal: AbortSignal): Promise<{ status: VpnStatus; modern: boolean }> {
-  const text = await sidecarApi(apiUrl, '/v1/status', signal);
+async function readStatus(connection: ExpressVpnConnection, signal: AbortSignal): Promise<{ status: VpnStatus; modern: boolean }> {
+  const text = await sidecarApi(connection, '/v1/status', signal);
   if (text.startsWith('{')) {
     const raw = objectFrom(text);
     if (typeof raw.connected !== 'boolean' || typeof raw.server !== 'string' || typeof raw.status !== 'string'
@@ -77,6 +84,7 @@ async function readStatus(apiUrl: string, signal: AbortSignal): Promise<{ status
     if (!states.length || states.some(state => state !== raw.connected)) throw new Error('VPN connection state is not verified');
     return { modern: true, status: { connected: raw.connected, currentLocation: raw.connected ? raw.server.trim() : null, currentCountry: null } };
   }
+  if (connection.key) throw Error('Invalid ExpressVPN container status');
   if (/^(?:Not connected|Disconnected)$/i.test(text)) return { modern: false, status: { connected: false, currentLocation: null, currentCountry: null } };
   const connected = /^Connected to ([^\r\n]+)$/i.exec(text);
   if (!connected?.[1]?.trim()) throw new Error('Invalid or unavailable VPN status');
@@ -87,11 +95,12 @@ function acknowledge(text: string, modern: boolean, expected: string): void {
   if (modern ? objectFrom(text).success !== true : text !== expected) throw new Error('VPN did not acknowledge ' + expected.toLowerCase());
 }
 
-async function sidecarRegion(apiUrl: string, country: string, signal: AbortSignal): Promise<string> {
-  const raw: unknown = JSON.parse(await sidecarApi(apiUrl, '/v1/servers', signal));
+async function sidecarRegion(connection: ExpressVpnConnection, country: string, signal: AbortSignal): Promise<string> {
+  const raw: unknown = JSON.parse(await sidecarApi(connection, '/v1/servers', signal));
   if (!Array.isArray(raw) || raw.length > 10000 || raw.some(value => typeof value !== 'string' || !value || value.length > 200)) throw new Error('Invalid VPN regions');
-  const region = SIDECAR_REGIONS[country];
-  const selected = [region, region + '-1', EXPRESSVPN_SERVERS[country]].find(value => value && raw.includes(value));
+  const regions = SIDECAR_REGIONS[country] ?? [];
+  const numbered = regions.filter(region => !/-\d+$/.test(region)).map(region => region + '-1');
+  const selected = [...regions, ...numbered, EXPRESSVPN_SERVERS[country]].find(value => value && raw.includes(value));
   if (!selected) throw new Error('The configured VPN region is unavailable for ' + country);
   return selected;
 }
@@ -109,28 +118,39 @@ async function pause(signal: AbortSignal): Promise<void> {
 export class ExpressVpnProvider implements VpnProvider {
   readonly type = 'expressvpn' as const;
 
-  constructor(private readonly apiUrl = process.env.EXPRESSVPN_API_URL || DEFAULT_API_URL,
-    private readonly proxyUrl = process.env.EXPRESSVPN_SOCKS_URL || undefined) {}
+  readonly #connection: ExpressVpnConnection;
 
-  getProxyUrl(): string | undefined { return this.proxyUrl; }
-
-  async getStatus(): Promise<VpnStatus> {
-    return withDeadline(10_000, async signal => (await readStatus(this.apiUrl, signal)).status);
+  constructor(apiUrl?: string, proxyUrl?: string) {
+    this.#connection = expressVpnConnection(apiUrl, proxyUrl);
   }
 
-  async connect(countryCode: string): Promise<boolean> {
+  getProxyUrl(): string | undefined { return this.#connection.proxyUrl; }
+
+  async getStatus(caller?: AbortSignal): Promise<VpnStatus> {
+    return withDeadline(10_000, caller, async signal => (await readStatus(this.#connection, signal)).status);
+  }
+
+  async checkReadiness(signal: AbortSignal): Promise<VpnStatus> {
+    const status = await this.getStatus(signal);
+    await checkExpressProxy(this.#connection, signal);
+    return status;
+  }
+
+  async connect(countryCode: string, caller?: AbortSignal): Promise<boolean> {
+    caller?.throwIfAborted();
     const server = EXPRESSVPN_SERVERS[countryCode.toUpperCase()];
     if (!server) return false;
-    return withDeadline(CONNECT_TIMEOUT_MS, async signal => {
-      const { modern } = await readStatus(this.apiUrl, signal);
+    return withDeadline(CONNECT_TIMEOUT_MS, caller, async signal => {
+      const { modern } = await readStatus(this.#connection, signal);
+      await checkExpressProxy(this.#connection, signal);
       const acknowledgement = modern
-        ? await sidecarApi(this.apiUrl, '/v1/connect', signal, 'POST', JSON.stringify({ server: await sidecarRegion(this.apiUrl, countryCode.toUpperCase(), signal) }))
-        : await sidecarApi(this.apiUrl, '/v1/connect/' + server, signal, 'POST');
+        ? await sidecarApi(this.#connection, '/v1/connect', signal, 'POST', JSON.stringify({ server: await sidecarRegion(this.#connection, countryCode.toUpperCase(), signal) }))
+        : await sidecarApi(this.#connection, '/v1/connect/' + server, signal, 'POST');
       acknowledge(acknowledgement, modern, 'Connected');
       while (true) {
-        const { status } = await readStatus(this.apiUrl, signal);
+        const { status } = await readStatus(this.#connection, signal);
         if (status.connected) {
-          const ipText = await sidecarApi(this.apiUrl, '/v1/publicip/ip', signal);
+          const ipText = await sidecarApi(this.#connection, '/v1/publicip/ip', signal);
           const exitIp = modern ? objectFrom(ipText).public_ip : ipText;
           if (typeof exitIp !== 'string' || !isIP(exitIp)) throw new Error('VPN exit IP is not verified');
           const exitCountry = lookupCountry(exitIp);
@@ -144,13 +164,13 @@ export class ExpressVpnProvider implements VpnProvider {
     });
   }
 
-  async disconnect(): Promise<void> {
-    await withDeadline(CONNECT_TIMEOUT_MS, async signal => {
-      const { status, modern } = await readStatus(this.apiUrl, signal);
+  async disconnect(caller?: AbortSignal): Promise<void> {
+    await withDeadline(CONNECT_TIMEOUT_MS, caller, async signal => {
+      const { status, modern } = await readStatus(this.#connection, signal);
       if (!status.connected) return;
-      acknowledge(await sidecarApi(this.apiUrl, '/v1/disconnect', signal, 'POST'), modern, 'Disconnected');
+      acknowledge(await sidecarApi(this.#connection, '/v1/disconnect', signal, 'POST'), modern, 'Disconnected');
       while (true) {
-        if (!(await readStatus(this.apiUrl, signal)).status.connected) return;
+        if (!(await readStatus(this.#connection, signal)).status.connected) return;
         await pause(signal);
       }
     });
@@ -160,5 +180,5 @@ export class ExpressVpnProvider implements VpnProvider {
     return Object.entries(EXPRESSVPN_SERVERS).map(([code, alias]) => code + ': ' + alias);
   }
 
-  isSystemWide(): boolean { return !this.proxyUrl; }
+  isSystemWide(): boolean { return !this.#connection.proxyUrl; }
 }
