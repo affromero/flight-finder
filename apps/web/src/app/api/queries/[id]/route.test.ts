@@ -122,6 +122,15 @@ describe('DELETE /api/queries/[id]', () => {
     expect(data.error).toContain('Invalid');
   });
 
+  it('cannot supply agent approval through a normal delete request', async () => {
+    mockQueryFindUnique.mockResolvedValue({ deleteToken: 'real-token' });
+    const res = await DELETE(...makeDeleteRequest('q1', {
+      proposalId: '617d61dc-a313-44e6-95c3-5e134384d79e', decision: 'confirm',
+      order: { principalId: 'admin', body: { groupDelete: true } },
+    }));
+    expect(res.status).toBe(401);
+  });
+
   it('deletes with valid token (hosted)', async () => {
     mockQueryFindUnique.mockResolvedValue({ deleteToken: 'real-token' });
     const res = await DELETE(...makeDeleteRequest('q1', { deleteToken: 'real-token' }));

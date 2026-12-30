@@ -869,6 +869,12 @@ test_access_reset_uses_local_operator() {
       'run --rm --no-deps --entrypoint node web /app/packages/cli/dist/index.js access reset$'
     assert_not_recorded "access reset never passes a password in process arguments" \
       'reset-password|secretpass123'
+    for operation in agent approver; do
+      run_cli access "$operation" example-owner example-client
+      LAST_RUNTIME="$rt"; LAST_CMD="access $operation"
+      assert_recorded "access $operation uses the local operator and selected account" \
+        "run --rm --no-deps --entrypoint node web /app/packages/cli/dist/index.js access $operation example-owner example-client$"
+    done
   done
 }
 

@@ -24,6 +24,11 @@ const GATE_EXEMPT_EXACT = new Set([
   "/api/health",
   "/api/version",
   "/api/cron/scrape",
+  // These exact endpoints require dedicated device scopes inside the handler.
+  "/api/mcp",
+  "/api/agent/flights",
+  "/api/agent/approval",
+  "/llms.txt",
   "/api/community/register",
   "/api/community/ingest",
   "/api/auth/login",

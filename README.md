@@ -115,6 +115,18 @@ separate dated information. Price comparisons use one currency, without currency
 conversion, and current tracker filters apply after the latest observation is
 selected.
 
+### Flight trackers in Hermes
+
+Connect Hermes or another MCP client to `/api/mcp` on a self-hosted instance.
+Ask for upcoming trips or check the latest recorded fare. Changes start with a
+preview. A separate approval from the owner starts tracking, edits settings,
+pauses, resumes or deletes the selected trackers.
+
+See [Connect a flight agent](API.md#flight-agents) for the two credentials,
+the Hermes configuration and an example confirmation. Agents can also start
+at `/llms.txt`. A chat integration can use the same tools with its existing
+private listener. The Telegram notification channel continues to send alerts.
+
 ### Pushover alerts
 
 In **Admin → Notifications**, add a **Pushover** channel with your application's
@@ -552,6 +564,10 @@ Shared access (self hosted):
   access reset                           Replace the shared password locally
   access list                            List Sidedoor principals
   access device <principalId> [name]     Create a scoped API device token
+  access agent <principalId> [name]      Issue a flight reader and preview credential
+  access approver <principalId> [name]   Issue a credential to confirm or cancel previews
+  access agents                          List flight device IDs and expiry dates
+  access revoke-agent <deviceId>         Revoke one flight device
 ```
 
 <details>

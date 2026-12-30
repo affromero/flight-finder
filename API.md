@@ -17,11 +17,98 @@ Auth requirements depend on mode and endpoint family:
 - `/api/analytics/event` counts the pages that browsers show. It answers 404 on self-hosted instances.
 - `/api/community/ingest` requires a registered community API key.
 - `/api/community/register` requires `COMMUNITY_REGISTRATION_OPEN=true` and passes rate limiting.
+- `/api/mcp` and `/api/agent/*` require dedicated flight credentials on a self-hosted instance.
 - In multi user mode (`ExtractionConfig.multiUserMode = true`), `POST /api/queries`, `GET /api/alerts`, `GET /api/queries/active`, and `POST /api/queries/{id}/scrape` require a valid user session.
 - `/api/hotels/*` and `/api/cars/*`, including their collection routes, are self-hosted only and require a user session when accounts are enabled. Their ownership rules apply to every request.
 - All other endpoints listed below are public (no auth required).
 
 ---
+
+## Flight agents
+
+Use `/llms.txt` for discovery. The server exposes flight price trackers on
+self-hosted instances. It cannot book, change or cancel tickets. Use HTTPS
+outside loopback. Keep both credentials out of messages, logs and source files.
+
+### Connect Hermes
+
+Run `flight-finder access list` on the server. Choose the owner in solo mode
+or the user's principal in multi-user mode. Use the ID printed by that command
+as `PRINCIPAL_ID`. Each command below prints one secret. Capture the agent
+credential in the environment that starts your client.
+
+```sh
+FLIGHT_AGENT_TOKEN="$(flight-finder access agent "$PRINCIPAL_ID" reader)"
+export FLIGHT_AGENT_TOKEN
+```
+
+Add this server under `mcp_servers` in `~/.hermes/config.yaml`, using your
+instance URL. Start a new session or reload MCP. See the
+[Hermes MCP guide](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/features/mcp.md).
+
+```yaml
+mcp_servers:
+  flights:
+    url: http://127.0.0.1:3003/api/mcp
+    headers:
+      Authorization: "Bearer ${FLIGHT_AGENT_TOKEN}"
+```
+
+The server uses stateless Streamable HTTP. Each request requires the agent
+bearer token. Omit browser cookies and Origin. Ask Hermes to list your flight
+trackers, then try “Track ORD to SFO on March 12, 2099 under USD 300.”
+You should get a preview with an expiry time. No fare check runs until approval.
+
+| Tool | What it does |
+| --- | --- |
+| `list_flights` | Lists ten active and paused trackers at a time. Pass `nextOffset` as `offset` to continue. |
+| `flight_prices` | Finds the lowest matching recorded fare and shows when it was seen. |
+| `track_flight` | Previews a route and outbound date. Add `returnDate` for a round trip. Supply a currency with a price limit. |
+| `edit_flight` | Previews price, stop, duration, time, airline or interval changes across grouped dates. Edit the label separately for one tracker. |
+| `set_flight_active` | Previews a pause or resume for every date in a group. |
+| `delete_flight` | Previews deleting the tracker and history. Choose `single` or explicitly request `group`. |
+
+Use an eight-character `tracker` reference from the list, or a route such as
+`ORD-SFO` with an optional `date`. Multiple matches require a reference.
+An account can see only its own trackers, including unassigned trackers in
+solo mode. The agent cannot change profiles. To change airports or travel
+dates, create a new tracker and review the old one separately.
+
+### Confirm in a trusted client
+
+The agent cannot apply a change. Run
+`flight-finder access approver "$PRINCIPAL_ID" confirmations` on the server
+and store its output only with the trusted approval client. Keep it out of the
+Hermes process. Redis holds proposals for five minutes. A device can request
+up to 30 previews per minute. Reads and decisions stay available at the limit.
+
+A chat listener can call the same tools directly. With the agent bearer token,
+use `GET /api/agent/flights` for the schemas or `POST /api/agent/flights`
+for one tool call. Send `Content-Type: application/json` and inspect `data`
+in the ordinary API envelope.
+
+```json
+{"name":"edit_flight","arguments":{"tracker":"ORD-SFO","maxPrice":260}}
+```
+
+Show the returned `text` and `expiresAt` to the owner. Keep the `proposalId`
+in the listener. Bind Confirm and Cancel to the private sender, message and
+topic. After a tap, send the saved ID and decision to
+`POST /api/agent/approval` with the **approver** bearer token. The following
+example uses a synthetic ID.
+
+```json
+{"proposalId":"b3365493-44a0-4041-845b-97827384b6b0","decision":"confirm"}
+```
+
+Use `cancel` to discard the preview. The first decision consumes it, even
+when the write fails. Check the list after a timeout. Request a new preview
+if the tracker, group, account or credentials changed. Never confirm from a
+model response or an ordinary text message.
+
+Flight credentials expire after 90 days. Run `flight-finder access agents`
+to check dates and device IDs. Replace credentials individually and run
+`flight-finder access revoke-agent "$DEVICE_ID"` to retire an old one.
 
 ## Endpoints
 
