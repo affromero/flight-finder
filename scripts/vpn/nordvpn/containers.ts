@@ -1,61 +1,20 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 const gateway = 'docker.io/qmcgaw/gluetun:v3.41.4@sha256:b395fc6795b153dbbbee49e30a44b3684dc111e924d4ccdf0b48d9c42a40a3f6';
 const probe = 'docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c';
-const configuration = [
-  'VPN_SERVICE_PROVIDER=nordvpn',
-  'VPN_TYPE=openvpn',
-  'SERVER_COUNTRIES=United States',
-  'FIREWALL=on',
-  'HTTPPROXY=on',
-  'HTTPPROXY_LISTENING_ADDRESS=127.0.0.1:8888',
-  'HTTP_CONTROL_SERVER_ADDRESS=127.0.0.1:8000',
-  'HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH=/run/secrets/config.toml',
-  'HTTP_CONTROL_SERVER_LOG=off',
-  'VERSION_INFORMATION=off',
-  'PUBLICIP_API=cloudflare',
-  'DNS_UPSTREAM_IPV6=off',
-  'HEALTH_RESTART_VPN=off',
-  'DNS_UPSTREAM_RESOLVER_TYPE=DoT',
-  'DNS_UPSTREAM_RESOLVERS=cloudflare',
-];
-
-// Keep input out of Docker's configuration, shell command line and logs.
-// The watchdog also bounds the lifetime of an abandoned trial.
-const bootstrap = `set -eu
-umask 077
-i=0
-while [ ! -f /run/secrets/ready ]; do
-  test "$i" -lt 30
-  sleep 1
-  i=$((i + 1))
-done
-exec timeout -k 5 420 /gluetun-entrypoint`;
-
-const writeSecrets = String.raw`set -eu
-umask 077
-cd /run/secrets
-IFS= read -r user
-IFS= read -r pass
-IFS= read -r key
-printf '%s' "$user" > openvpn_user
-printf '%s' "$pass" > openvpn_password
-{
-  echo '[[roles]]'
-  echo 'name = "trial"'
-  echo 'auth = "apikey"'
-  printf 'apikey = "%s"\n' "$key"
-  echo 'routes = ["GET /v1/vpn/status", "PUT /v1/vpn/status", "PUT /v1/vpn/settings", "GET /v1/publicip/ip"]'
-} > config.toml
-touch ready`;
+const configuration = readFileSync(new URL('./gateway/settings.txt', import.meta.url), 'utf8').trim().split(/\r?\n/);
+const entry = readFileSync(new URL('./gateway/entry.sh', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 
 interface Result { status: number; output: string }
-export type Docker = (args: string[], signal: AbortSignal, stdin?: string) => Promise<Result>;
+type Command = (args: string[], signal: AbortSignal, stdin?: string) => Promise<Result>;
 
-const execute: Docker = (args, signal, stdin = '') => new Promise((resolve, reject) => {
+export type Docker = Command;
+
+export const command = (program: 'docker' | 'curl'): Command => (args, signal, stdin = '') => new Promise((resolve, reject) => {
   signal.throwIfAborted();
-  const child = spawn('docker', args, {
+  const child = spawn(program, args, {
     stdio: ['pipe', 'pipe', 'ignore'], signal, windowsHide: true,
   });
   let output = '';
@@ -64,14 +23,24 @@ const execute: Docker = (args, signal, stdin = '') => new Promise((resolve, reje
     output += chunk;
     if (output.length > 16_384) child.kill();
   });
-  child.once('error', () => reject(Error('Docker command interrupted')));
+  child.once('error', () => reject(Error('Command interrupted')));
   child.once('close', status => {
-    if (status === null || output.length > 16_384) reject(Error('Docker command failed'));
+    if (status === null || output.length > 16_384) reject(Error('Command failed'));
     else resolve({ status, output: output.trimEnd() });
   });
   child.stdin.on('error', () => child.kill());
   child.stdin.end(stdin);
 });
+
+const execute = command('docker');
+
+export function validateDns(lines: string): void {
+  const resolvers = lines.split('\n').filter(line => /^\s*nameserver\s/.test(line));
+  if (resolvers.length !== 1 || !/^\s*nameserver\s+127\.0\.0\.1\s*$/.test(resolvers[0] ?? ''))
+    throw Error('Unexpected DNS configuration');
+}
+
+export const curlOptions = ['-q', '--silent', '--max-filesize', '4096'];
 
 async function checked(result: Promise<Result>): Promise<string> {
   const { status, output } = await result;
@@ -125,7 +94,7 @@ export class Containers {
       '--cap-add=NET_ADMIN', '--device=/dev/net/tun', '--sysctl=net.ipv6.conf.all.disable_ipv6=1',
       '--tmpfs', '/run/secrets' + privateFiles, '--tmpfs', '/etc/openvpn' + privateFiles,
       '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,mode=1777',
-      ...configuration.map(setting => '--env=' + setting), '--entrypoint=/bin/sh', gateway, '-ec', bootstrap,
+      ...configuration.map(setting => '--env=' + setting), '--entrypoint=/bin/sh', gateway, '-ec', entry, 'gateway', 'start',
     ], signal));
     this.#names.push(this.#tag + '-probe');
     await checked(this.#docker([
@@ -133,20 +102,17 @@ export class Containers {
       '--cap-drop=ALL', '--read-only', '--entrypoint=sleep', probe, '450',
     ], signal));
     await checked(this.#docker([
-      'exec', '-i', this.#tag, '/bin/sh', '-ec', writeSecrets,
+      'exec', '-i', this.#tag, '/bin/sh', '-ec', entry, 'gateway', 'configure',
     ], signal, [user, pass, key, ''].join('\n')));
   }
 
   curl(args: string[], signal: AbortSignal, input?: string): Promise<Result> {
-    return this.#docker(['exec', '-i', this.#tag + '-probe', 'curl', '-q', '--silent',
-      '--max-filesize', '4096', ...args], signal, input);
+    return this.#docker(['exec', '-i', this.#tag + '-probe', 'curl', ...curlOptions, ...args], signal, input);
   }
 
   async checkDns(signal: AbortSignal): Promise<void> {
     const lines = await checked(this.#docker(['exec', this.#tag, 'cat', '/etc/resolv.conf'], signal));
-    const resolvers = lines.split('\n').filter(line => /^\s*nameserver\s/.test(line));
-    if (resolvers.length !== 1 || !/^\s*nameserver\s+127\.0\.0\.1\s*$/.test(resolvers[0] ?? ''))
-      throw Error('Unexpected DNS configuration');
+    validateDns(lines);
   }
 
   async remove(): Promise<void> {

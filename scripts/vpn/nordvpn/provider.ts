@@ -1,8 +1,8 @@
 import { request } from 'node:http';
 import { isIP } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { lookupCountry } from '../../../apps/web/src/lib/country-lookup';
-import { getCountryProfile, type CountryProfile } from '../../../apps/web/src/lib/scraper/country-profiles';
+import { lookupCountry } from '../../../apps/web/src/lib/country-lookup.ts';
+import { getCountryProfile, type CountryProfile } from '../../../apps/web/src/lib/scraper/country-profiles.ts';
 import type { VpnProvider, VpnStatus } from '../../../apps/web/src/lib/scraper/vpn/types';
 
 // These two exits belong to the opt-in trial only.
