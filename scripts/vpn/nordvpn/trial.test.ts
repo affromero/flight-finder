@@ -183,6 +183,22 @@ test('only the dedicated gateway receives TUN, NET_ADMIN and service credentials
   assert.equal(running.size, 0);
 });
 
+test('a missing init helper or denied tunnel stops the offline check before credentials', async () => {
+  for (const failure of ['init', 'tun']) {
+    const unavailable: Docker = async (args, deadline, input) => {
+      deadline.throwIfAborted();
+      assert.equal(input, undefined);
+      if (args[0] === 'version') return ok('linux/amd64');
+      if (args[0] === 'image') return ok('cached');
+      assert.equal(args[0], 'run');
+      assert.ok(args.includes('--network=none') && args.includes('--rm'));
+      const needs = failure === 'init' ? '--init' : '--device=/dev/net/tun';
+      return args.includes(needs) ? { status: 125, output: 'Unavailable' } : ok();
+    };
+    await assert.rejects(prepare(unavailable, signal()), /Docker command failed/);
+  }
+});
+
 test('a bad input or incompatible engine stops before any container starts', async () => {
   const docker: Docker = async args => {
     assert.equal(args[0], 'version');

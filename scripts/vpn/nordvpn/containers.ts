@@ -67,9 +67,10 @@ export async function prepare(docker: Docker, signal: AbortSignal): Promise<stri
     if (cached.status !== 0) await checked(docker(['pull', '--quiet', image], signal));
   }
   await checked(docker([
-    'run', '--rm', '--pull=never', '--network=none', '--device=/dev/net/tun', '--cap-drop=ALL',
-    '--security-opt=no-new-privileges', '--read-only', '--entrypoint=/bin/sh', gateway,
-    '-ec', 'test -c /dev/net/tun && test -x /gluetun-entrypoint',
+    'run', '--rm', '--init', '--pull=never', '--network=none', '--device=/dev/net/tun',
+    '--cap-drop=ALL', '--cap-add=NET_ADMIN', '--cap-add=NET_RAW', '--security-opt=no-new-privileges',
+    '--read-only', '--tmpfs', '/run' + privateFiles, '--entrypoint=/bin/sh', gateway,
+    '-ec', entry, 'gateway', 'check',
   ], signal));
   return platform;
 }

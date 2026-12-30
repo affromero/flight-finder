@@ -2,6 +2,15 @@
 # Runs inside the VPN container. Receive the three values on stdin only.
 set -eu
 umask 077
+if [ "$1" = check ]; then
+  # Preflight runs with only loopback in a disposable network namespace.
+  test -c /dev/net/tun
+  test -x /gluetun-entrypoint
+  ip tuntap add dev ff-check mode tun
+  ip tuntap del dev ff-check mode tun
+  iptables-legacy -t filter -S >/dev/null 2>&1 || iptables-nft -t filter -S >/dev/null
+  exit 0
+fi
 if [ "$1" = configure ]; then
   cd /run/secrets
   IFS= read -r user

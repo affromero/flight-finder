@@ -81,10 +81,10 @@ while read -r digest file; do
 done <<'FILES'
 6cd7d127a1d4af1b4768f13d98202dbf4cfb75de287a4396e9f239bfce627547  apps/web/src/lib/country-lookup.ts
 a66c9c83112b4ee8763d8d728ad12ab751b8ff0c52accf2a25f04c951af00422  apps/web/src/lib/scraper/country-profiles.ts
-9daf9a423835fbb7e771149117fc355f8f9fd3454def16877cc9bbee189feba7  scripts/vpn/nordvpn/containers.ts
+4e966728258a4997e35611b88cd2cc2584d4b2e990adcd6a6bdacbd7b1f040aa  scripts/vpn/nordvpn/containers.ts
 6133d2f766c74125bb88f91c8068d425aafa55fbee3ebcea2cd3dc0bb394a59d  scripts/vpn/nordvpn/provider.ts
 61f01a528663884bfb7ac931c6b3c97a4dece3b72220aed4f86b90813c15452c  scripts/vpn/nordvpn/trial.ts
-a1d2d515a5493c774f801938b70ae5887fd21387446aae9544050a50a0ad45c0  scripts/vpn/nordvpn/gateway/entry.sh
+28c9971cbe401941abe3719dc928daeb8448ed7eedc036bdcee0687899370e12  scripts/vpn/nordvpn/gateway/entry.sh
 2bb876c527153722ae0604cd5735db2448f2027b302179570817906c65642a00  scripts/vpn/nordvpn/gateway/settings.txt
 9f7c0110d82a0f730c02fa44328861fe8c7f805ed5fdeb2bf6d2a04dd3c399ff  scripts/vpn/nordvpn/unraid/probe.ts
 5d12c352c668c83fa15cb96674ead3b1f8fa40a9c7a37643d3cbcbe527111fc5  scripts/vpn/nordvpn/unraid/Dockerfile
@@ -102,12 +102,15 @@ stage='Docker preflight'
 engine image inspect "$gateway" >/dev/null 2>&1 || engine pull --quiet "$gateway" >/dev/null
 common=(--rm --pull=never --log-driver=none --security-opt=no-new-privileges)
 locked=(--cap-drop=ALL --read-only)
-engine run "${common[@]}" "${locked[@]}" --network=none --device=/dev/net/tun \
-  --entrypoint=/bin/sh "$gateway" -ec 'test -c /dev/net/tun && test -x /gluetun-entrypoint'
+entry=$(<"$src/gateway/entry.sh")
+private=rw,noexec,nosuid,nodev,mode=0700
+engine run "${common[@]}" "${locked[@]}" --init --network=none --device=/dev/net/tun \
+  --cap-add=NET_ADMIN --cap-add=NET_RAW --tmpfs "/run:$private" \
+  --entrypoint=/bin/sh "$gateway" -ec "$entry" gateway check
 stage='probe build'
 engine build --network=none --quiet --file "$src/unraid/Dockerfile" --tag "$image" . >/dev/null
 built=yes
-engine run "${common[@]}" "${locked[@]}" --network=none "$image" --check
+engine run "${common[@]}" "${locked[@]}" --init --network=none "$image" --check
 
 stage='service credentials'
 echo '3/4  Use the two values under NordVPN > Manual setup > Service credentials.'
@@ -124,10 +127,8 @@ api_key=$(random_hex 32)
 
 stage='container startup'
 echo '4/4  Checking the US, Germany, disconnect and reconnect. Allow up to six minutes.'
-entry=$(<"$src/gateway/entry.sh")
 settings=()
 while IFS= read -r setting; do settings+=("--env=$setting"); done < "$src/gateway/settings.txt"
-private=rw,noexec,nosuid,nodev,mode=0700
 started=yes
 engine run "${common[@]}" --name "$name" --init --detach --network=bridge \
   --cap-add=NET_ADMIN --device=/dev/net/tun --sysctl=net.ipv6.conf.all.disable_ipv6=1 \
