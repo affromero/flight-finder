@@ -337,11 +337,16 @@ Flight Finder exists because the data is useful to *you* -- just not to the comp
 
 ## VPN Price Comparison
 
-Test the myth that VPN location affects flight prices. Flight Finder can scrape the same query from multiple countries and show the results side by side.
+Flight Finder can compare the same search across countries. Choose a provider in **Settings**.
+
+- **ExpressVPN** uses your activation code and the ExpressVPN container. It works independently of Tailscale.
+- **Mullvad** uses the [Mullvad add-on for Tailscale](https://tailscale.com/docs/features/exit-nodes/mullvad-exit-nodes). Start the [Mullvad services](docker-compose.mullvad.yml), enroll the dedicated device in your own Tailscale network and grant it access to the add-on.
+
+NordVPN is unavailable. There is no release date yet.
 
 ### How it works
 
-1. An [ExpressVPN](https://www.expressvpn.com) sidecar container runs alongside Flight Finder
+1. The selected provider runs alongside Flight Finder
 2. For each scrape run, Flight Finder routes Playwright through the VPN's SOCKS5 proxy
 3. All browser signals align to the target country (see full list below)
 4. Your local (no VPN) price is always captured as a baseline
@@ -366,10 +371,10 @@ Changing your IP is not enough. Websites detect mismatches between your IP and b
 | **Screen dimensions** | `screen.width/height`, `outerWidth/Height`, `availWidth/Height` matched to viewport |
 | **Exit verification** | After connecting, exit IP is geolocated to verify the country matches |
 
-### Setup
+### ExpressVPN setup
 
-1. During install, say **yes** to "Set up ExpressVPN?" and paste your [activation code](https://www.expressvpn.com/setup) -- or paste it later in **Settings**
-2. The VPN sidecar starts automatically with Flight Finder (no extra commands needed)
+1. Supply your [activation code](https://www.expressvpn.com/setup) to the ExpressVPN container at startup. Check that the container is running before enabling comparisons.
+2. In **Settings**, select ExpressVPN, enter the same code and choose **Save Code**. To replace the saved code, choose **Change**. Saving updates the app. The container reads its own configuration at startup.
 3. When creating a new tracker, toggle **"Compare prices from different countries"** and pick which countries to compare
 4. Each scrape run: local baseline first, then each VPN country sequentially
 5. On the chart page, use the **view filter** to switch between:
@@ -876,7 +881,7 @@ Owner access is required at `/admin`:
 - **Configure LLM** -- choose extraction provider and model
 - **Monitor costs** -- see LLM API usage per scrape run
 - **View fetch history** -- success/failure status, errors, snapshot counts
-- **VPN setup** -- paste ExpressVPN activation code, configure default countries
+- **VPN setup** lets you select ExpressVPN or Mullvad via Tailscale and choose default countries.
 </details>
 
 ## Development
@@ -930,7 +935,7 @@ sessions, provider credentials, and policy.
 | LLM | Anthropic, OpenAI, Google, Claude Code, Codex, Ollama, llama.cpp, or vLLM |
 | Charts | Plotly.js (interactive) |
 | Cron | Built-in (node-cron) or external trigger |
-| VPN | ExpressVPN sidecar (Docker, SOCKS5 proxy) |
+| VPN | ExpressVPN or Mullvad via Tailscale |
 </details>
 
 ### Image verification and staging

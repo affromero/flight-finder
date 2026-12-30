@@ -449,14 +449,14 @@
   gap: 0.25rem;
   padding: 0.75rem;
   background: var(--surface);
-  border: 2px solid var(--border);
+  border: 2px dashed var(--border);
   border-radius: var(--radius-md, 8px);
-  opacity: 0.4;
   text-align: left;
 }
 
 .vpnCardHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -513,6 +513,7 @@
 
 .vpnStep {
   display: flex;
+  overflow-wrap: anywhere;
   align-items: baseline;
   gap: 0.5rem;
   font-size: 0.8125rem;
@@ -559,21 +560,16 @@
   font-weight: 400;
 }
 
-.vpnCodeMasked {
+.vpnCodeHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.5rem 0.75rem;
-  background: var(--elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  font-family: var(--font-mono);
-  font-size: 0.875rem;
-  color: var(--muted);
-  letter-spacing: 0.15em;
+  gap: 0.5rem;
 }
 
 .vpnCodeChange {
+  margin-left: auto;
+  min-height: 2rem;
   background: none;
   border: none;
   color: var(--accent);
@@ -594,7 +590,10 @@
 }
 
 .vpnCodeRow .input {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .vpnGetCode {

@@ -91,6 +91,8 @@
     "byoLlmHint": "Bei der Installation automatisch erkannt. Null Konfiguration für CLI-Abos.",
     "vpnTitle": "VPN-Preisvergleich",
     "tagSupported": "Unterstützt",
+    "tagTailscale": "Tailscale-Add-on",
+    "tagUnavailable": "Nicht verfügbar",
     "tagComingSoon": "Bald verfügbar",
     "customProxy": "Eigener Proxy",
     "vpnHint": "Teste den Mythos: Ändern sich Flugpreise, wenn du aus verschiedenen Ländern surfst?",
