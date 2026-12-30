@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,11 +20,17 @@ vi.mock('@/lib/user-auth', () => ({ getCurrentProfile: async () => null }));
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function openPreferences(hasCode = true, saveResponse?: Promise<Response>) {
+async function openPreferences({
+  hasCode = true, saveResponse, managed = false, connected = true, ready = true, firstStatus,
+}: {
+  hasCode?: boolean; saveResponse?: Promise<Response>; managed?: boolean;
+  connected?: boolean; ready?: boolean; firstStatus?: Promise<Response>;
+} = {}) {
   const writes: unknown[] = [];
   const config = {
     provider: 'openai', model: 'demo', providerCredentials: [], scrapeInterval: 3,
-    vpnProvider: hasCode ? 'expressvpn' : null, vpnCountries: ['US'], hasVpnActivationCode: hasCode,
+    expressVpnManaged: managed,
+    vpnProvider: hasCode || managed ? 'expressvpn' : null, vpnCountries: ['US'], hasVpnActivationCode: hasCode,
     updatedAt: '2026-06-08T00:00:00Z', providerRevision: 2,
   };
   vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => {
@@ -38,7 +44,12 @@ async function openPreferences(hasCode = true, saveResponse?: Promise<Response>)
     }
     if (path === '/api/admin/config') return Response.json({ ok: true, data: config });
     if (path === '/api/vpn/status') {
-      return Response.json({ ok: true, data: { provider: config.vpnProvider, ready: hasCode } });
+      if (firstStatus) {
+        const initial = firstStatus;
+        firstStatus = undefined;
+        return initial;
+      }
+      return Response.json({ ok: true, data: { provider: config.vpnProvider, configured: hasCode || managed, connected, ready: ready && (hasCode || managed) } });
     }
     return Response.json({ ok: true, data: {} });
   });
@@ -79,13 +90,53 @@ describe('VPN provider availability', () => {
     expect(writes).toEqual([]);
   });
 
-  it('focuses the empty activation field on first setup without saving', async () => {
-    const { providers, writes } = await openPreferences(false);
+  it('directs new installations to the installer without soliciting a second code', async () => {
+    const { providers, writes } = await openPreferences({ hasCode: false });
     fireEvent.click(screen.getByRole('button', { name: /ExpressVPN/ }));
     expect(providers).toHaveValue('expressvpn');
-    expect(screen.getByLabelText('ExpressVPN Activation Code')).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Save Code' })).toBeDisabled();
+    expect(screen.queryByPlaceholderText('Paste code')).toBeNull();
+    expect(screen.getByText(/Choose ExpressVPN in the installer/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save VPN preferences' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /ExpressVPN/ })).toHaveTextContent('Not set up');
     expect(writes).toEqual([]);
+  });
+
+  it.each([false, true])('shows an idle managed container with a saved code of %s without offering to edit it', async (hasCode) => {
+    const { providers, writes } = await openPreferences({ hasCode, managed: true, connected: false });
+    expect(providers).toHaveValue('expressvpn');
+    const card = screen.getByRole('button', { name: /ExpressVPN/ });
+    expect(card).toHaveTextContent('VPN ready');
+    expect(screen.queryByText('Connected')).toBeNull();
+    expect(screen.queryByPlaceholderText('Paste code')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+    expect(screen.getByText(/container reads the activation code/)).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+
+  it('shows a managed container failure even when an older activation code is stored', async () => {
+    await openPreferences({ managed: true, connected: false, ready: false });
+    expect(screen.getByRole('button', { name: /ExpressVPN/ })).toHaveTextContent('Container unavailable');
+    expect(screen.queryByText('Connected')).toBeNull();
+    expect(screen.queryByText('Code saved')).toBeNull();
+  });
+
+  it('shows an unavailable status if the initial check fails', async () => {
+    await openPreferences({ managed: true, firstStatus: Promise.resolve(new Response('', { status: 503 })) });
+    expect(await screen.findByText('VPN status unavailable. Reload to try again.')).toBeVisible();
+  });
+
+  it('does not overwrite a fresh idle result with an earlier connected response', async () => {
+    let complete!: (response: Response) => void;
+    const firstStatus = new Promise<Response>(resolve => { complete = resolve; });
+    await openPreferences({ managed: true, connected: false, firstStatus });
+    fireEvent.click(screen.getByRole('button', { name: 'Save VPN preferences' }));
+    await screen.findByText('VPN configured');
+    await act(async () => {
+      complete(Response.json({ ok: true, data: { provider: 'expressvpn', configured: true, ready: true, connected: true } }));
+      await firstStatus;
+    });
+    expect(screen.getByRole('button', { name: /ExpressVPN/ })).toHaveTextContent('VPN ready');
+    expect(screen.queryByText('Connected')).toBeNull();
   });
 
   it('discards a replacement on cancel and preserves the pending provider choice', async () => {
@@ -109,7 +160,7 @@ describe('VPN provider availability', () => {
   it('keeps a rejected edit retryable and blocks conflicting changes during the save', async () => {
     let finishSave!: (response: Response) => void;
     const save = new Promise<Response>(resolve => { finishSave = resolve; });
-    const { providers } = await openPreferences(true, save);
+    const { providers } = await openPreferences({ saveResponse: save });
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     const field = screen.getByLabelText('ExpressVPN Activation Code');
     fireEvent.change(field, { target: { value: 'sample-activation' } });

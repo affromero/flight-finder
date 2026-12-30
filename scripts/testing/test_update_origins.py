@@ -139,6 +139,59 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.env.read_bytes(), self.original)
         self.assertFalse(any('stop' in cmd for cmd in self.commands))
 
+    def test_legacy_expressvpn_stops_before_install_or_pull(self) -> None:
+        self.config['services']['expressvpn'] = {
+            'environment': {'ACTIVATION_CODE': 'private-sample'},
+        }
+        with self.assertRaisesRegex(MODULE.UpdateError, 'ExpressVPN') as raised:
+            self.execute()
+        self.assertNotIn('private-sample', str(raised.exception))
+        self.assertFalse(any('pull' in cmd for cmd in self.commands))
+        self.assertEqual(self.env.read_bytes(), self.original)
+        self.assertFalse((self.directory / 'flight-finder').exists())
+
+    def managed_vpn(self) -> None:
+        services = self.config['services']
+        services['expressvpn'] = {
+            'environment': {'CODE': 'private-sample'},
+            'cap_add': ['NET_ADMIN', 'SYS_PTRACE'],
+            'devices': [{'source': '/dev/net/tun', 'target': '/dev/net/tun'}],
+            'networks': {'expressvpn': None},
+        }
+        web = services['web']
+        web['networks'] = {'default': None, 'expressvpn': None}
+        web['environment']['EXPRESSVPN_CONTROL_KEY'] = 'ab' * 32
+
+    def test_isolated_expressvpn_allows_a_web_only_update(self) -> None:
+        self.managed_vpn()
+        self.assertNotIn('private-sample', self.execute())
+        self.assertTrue(any('pull' in cmd for cmd in self.commands))
+        self.assertFalse(any('expressvpn' in cmd for cmd in self.commands))
+
+    def test_managed_vpn_rejects_shared_access_before_mutation(self) -> None:
+        for service, change in [
+            ('expressvpn', {'privileged': True}),
+            ('expressvpn', {'pid': 'host'}),
+            ('expressvpn', {'network_mode': 'host'}),
+            ('expressvpn', {'ports': [{'published': '1080'}]}),
+            ('expressvpn', {'volumes': [{'target': '/host'}]}),
+            ('expressvpn', {'cap_add': ['NET_ADMIN', 'SYS_PTRACE', 'SYS_ADMIN']}),
+            ('expressvpn', {'devices': ['/dev/sda:/dev/sda']}),
+            ('expressvpn', {'networks': {'default': None}}),
+            ('web', {'pid': 'service:expressvpn'}),
+            ('web', {'cap_add': ['SYS_PTRACE']}),
+            ('db', {'networks': {'expressvpn': None}}),
+        ]:
+            with self.subTest(service=service, change=change):
+                self.setUp()
+                self.managed_vpn()
+                self.config['services'][service].update(change)
+                with self.assertRaisesRegex(MODULE.UpdateError, 'ExpressVPN') as raised:
+                    self.execute()
+                self.assertNotIn('private-sample', str(raised.exception))
+                self.assertFalse(any('pull' in cmd or 'stop' in cmd for cmd in self.commands))
+                self.assertFalse((self.directory / 'flight-finder').exists())
+
     def test_unsupported_compose_and_invalid_topologies_leave_services_untouched(self):
         for failure in ['--no-env-resolution', 'port', 'json']:
             with self.subTest(failure=failure):

@@ -54,6 +54,42 @@ def read_json(value, label):
         raise UpdateError(f"{label} did not return valid JSON.") from None
 
 
+def verify_vpn_isolation(services, environment):
+    vpn = services.get('expressvpn', {})
+    settings = vpn.get('environment', {})
+    if 'ACTIVATION_CODE' in settings or environment.get('EXPRESSVPN_CODE'):
+        raise UpdateError(
+            'This ExpressVPN setup shares its activation code or uses an older image. '
+            'Rerun the Flight Finder installer interactively to upgrade the original overlay. '
+            'Review custom deployments manually before updating.'
+        )
+    if not environment.get('EXPRESSVPN_CONTROL_KEY') and not settings.get('CONTROL_API_KEY'):
+        return
+    try:
+        device, = vpn['devices']
+        isolated = (
+            set(vpn['cap_add']) == {'NET_ADMIN', 'SYS_PTRACE'}
+            and device['source'] == device['target'] == '/dev/net/tun'
+            and not vpn.get('ports') and not vpn.get('volumes')
+            and set(vpn['networks']) == {'expressvpn'}
+            and set(services['web']['networks']) == {'default', 'expressvpn'}
+        )
+        for name, service in services.items():
+            if any(service.get(flag) for flag in ('pid', 'privileged', 'network_mode')):
+                isolated = False
+            if name != 'expressvpn' and (service.get('cap_add') or service.get('devices')):
+                isolated = False
+            if name not in ('web', 'expressvpn') and 'expressvpn' in service.get('networks', {}):
+                isolated = False
+    except (KeyError, TypeError, ValueError, AttributeError):
+        isolated = False
+    if not isolated:
+        raise UpdateError(
+            'Cannot verify ExpressVPN isolation. Check the tunnel device, capabilities, '
+            'private network and process namespaces before updating.'
+        )
+
+
 class Updater:
     def __init__(self, directory, target, stage, compose):
         self.directory = Path(directory).resolve()
@@ -216,6 +252,7 @@ class Updater:
         try:
             config, raw = self.config(), self.config(raw=True)
             port, bind, environment = self.topology(config, raw)
+            verify_vpn_isolation(config['services'], environment)
             self.install_cli()
             self.dc(['pull', 'web'], 'Image pull')
             self.dc(['up', '-d', '--no-recreate', 'db', 'redis'], 'Database and Redis startup')

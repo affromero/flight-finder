@@ -11,7 +11,7 @@ import { LOCALES, LOCALE_LABELS, LOCALE_COOKIE, isLocale } from '@/i18n/locales'
 import { ThemePicker } from '@/components/ThemePicker/ThemePicker';
 import { ReachGuide } from '@/components/ReachGuide/ReachGuide';
 import { HotelMapAdmin } from '@/components/hotels/HotelMapAdmin';
-import { VpnPreferences, type VpnReadiness } from '@/components/vpn/VpnPreferences';
+import { VpnPreferences, useVpnReadiness, vpnStatusKey } from '@/components/vpn/VpnPreferences';
 import { PROVIDER_METADATA, LOCAL_PROVIDERS, CLI_PROVIDERS } from '@/lib/scraper/provider-metadata';
 import { isThemeId, DEFAULT_THEME, type ThemeId } from '@/lib/theme';
 import styles from './page.module.css';
@@ -39,6 +39,7 @@ interface Config {
   vpnProvider: string | null;
   vpnCountries: string[];
   hasVpnActivationCode: boolean;
+  expressVpnManaged: boolean;
   multiUserMode: boolean;
   isSelfHosted: boolean;
 }
@@ -68,8 +69,8 @@ export default function SettingsPage() {
   const vpnInput = useRef<HTMLInputElement>(null);
   const [vpnPreferencesSaving, setVpnPreferencesSaving] = useState(false);
   const [vpnCodeMessage, setVpnCodeMessage] = useState('');
-  const [hasVpnCode, setHasVpnCode] = useState(false);
-  const [vpnLive, setVpnLive] = useState<VpnReadiness | null>(null);
+  const { status: vpnLive, refresh: refreshVpn } = useVpnReadiness();
+  const [initialCheckFailed, setInitialCheckFailed] = useState(false);
   const [detectedProviders, setDetectedProviders] = useState<string[]>([]);
   const [configuringProvider, setConfiguringProvider] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -121,10 +122,7 @@ export default function SettingsPage() {
       .then((d) => { if (d.ok) setDetectedProviders(Object.entries(d.data as Record<string, { status: string }>).filter(([, value]) => ['ready', 'configured'].includes(value.status)).map(([key]) => key)); })
       .catch(() => {});
 
-    fetch('/api/vpn/status')
-      .then((r) => r.json())
-      .then((d) => { if (d.ok) setVpnLive(d.data); })
-      .catch(() => {});
+    void refreshVpn().then(result => setInitialCheckFailed(!result));
 
     fetch('/api/admin/config')
       .then((r) => r.json())
@@ -141,7 +139,6 @@ export default function SettingsPage() {
           setDefaultSearchMethod(d.data.defaultSearchMethod === 'manual' ? 'manual' : 'ai');
           setVpnProvider(d.data.vpnProvider || 'none');
           setVpnCountries(d.data.vpnCountries || []);
-          setHasVpnCode(d.data.hasVpnActivationCode || false);
           const pc = PROVIDER_METADATA[d.data.provider];
           const knownModel = pc?.models.find((m) => m.id === d.data.model);
           if (knownModel) {
@@ -154,7 +151,7 @@ export default function SettingsPage() {
           fetchLocalModels(d.data.provider);
         }
       });
-  }, [fetchLocalModels]);
+  }, [fetchLocalModels, refreshVpn]);
 
   // The #reach section renders only after config loads, so a /settings#reach
   // deep link (from the connect page) can't scroll to it on first paint. Scroll
@@ -184,6 +181,8 @@ export default function SettingsPage() {
   };
 
   const effectiveModel = customModel.trim() || model || (localModels.length > 0 ? localModels[0]!.id : '');
+  const canEditVpnCode = config?.hasVpnActivationCode && !config.expressVpnManaged;
+  const requiresVpnSetup = vpnProvider === 'expressvpn' && !canEditVpnCode && !config?.expressVpnManaged;
   const configBusy = saving || verifying || vpnCodeSaving || vpnPreferencesSaving;
 
   useEffect(() => {
@@ -191,7 +190,7 @@ export default function SettingsPage() {
   }, [editingVpnCode]);
 
   async function saveVpnCode() {
-    if (!config || configBusy || !vpnActivationCode.trim()) return;
+    if (!config || !canEditVpnCode || !editingVpnCode || configBusy || !vpnActivationCode.trim()) return;
     setVpnCodeSaving(true);
     setVpnCodeMessage('');
     try {
@@ -208,21 +207,12 @@ export default function SettingsPage() {
       const data = await res.json();
       if (!res.ok || !data.ok) throw Error(data.error || t('vpn.saveFailed'));
       setConfig(data.data);
-      setHasVpnCode(true);
       setEditingVpnCode(false);
       setVpnActivationCode('');
       setVpnProvider('expressvpn');
-      setVpnLive(null);
-      try {
-        const response = await fetch('/api/vpn/status', { cache: 'no-store' });
-        const checked = await response.json();
-        if (!response.ok || !checked.ok) throw Error(t('vpn.savedReadinessFailed'));
-        setVpnLive(checked.data);
-        const ready = checked.data.provider === 'expressvpn' && checked.data.ready && !checked.data.error;
-        setVpnCodeMessage(t(ready ? 'vpn.configured' : 'vpn.savedReadinessFailed'));
-      } catch {
-        setVpnCodeMessage(t('vpn.savedReadinessFailed'));
-      }
+      const checked = await refreshVpn();
+      const ready = checked?.provider === 'expressvpn' && checked.ready && !checked.error;
+      setVpnCodeMessage(t(ready ? 'vpn.configured' : 'vpn.savedReadinessFailed'));
     } catch (error) {
       setVpnCodeMessage(error instanceof Error ? error.message : t('vpn.saveFailed'));
     } finally {
@@ -246,6 +236,10 @@ export default function SettingsPage() {
 
   const handleSave = async () => {
     if (saving || verifying || vpnCodeSaving || vpnPreferencesSaving) return;
+    if (requiresVpnSetup) {
+      setMessage(t('vpn.installerSetup'));
+      return;
+    }
     if (!effectiveModel) {
       setMessage(t('extraction.enterModelId'));
       return;
@@ -273,6 +267,9 @@ export default function SettingsPage() {
         setCredentialFields({});
         setResetCredentials(false);
         setMessage(t('extraction.saved'));
+        if (data.data.vpnProvider !== config?.vpnProvider) {
+          void refreshVpn().then(result => setInitialCheckFailed(!result));
+        }
         if (LOCAL_PROVIDERS.has(provider)) fetchLocalModels(provider);
       } else {
         setMessage(data.error || t('extraction.saveFailed'));
@@ -281,6 +278,10 @@ export default function SettingsPage() {
   };
 
   if (!config) return null;
+  const express = vpnLive?.provider === 'expressvpn' ? vpnLive : null;
+  const expressStatus = express ? vpnStatusKey(express)
+    : config.expressVpnManaged ? 'statusManaged'
+    : canEditVpnCode ? 'statusCodeSaved' : 'statusNotSetUp';
 
   return (
     <div className={styles.root}>
@@ -567,8 +568,9 @@ export default function SettingsPage() {
             {t('vpn.hint')}
           </p>
 
-          <VpnPreferences provider={vpnProvider} countries={vpnCountries} revision={config}
-            onProviderChange={setVpnProvider} onCountriesChange={setVpnCountries} status={vpnLive} onStatus={setVpnLive}
+          {initialCheckFailed && !vpnLive && <p role="status">{t('vpn.statusUnavailable')}</p>}
+          <VpnPreferences provider={vpnProvider} countries={vpnCountries} revision={config} setupRequired={requiresVpnSetup}
+            onProviderChange={setVpnProvider} onCountriesChange={setVpnCountries} status={vpnLive} refresh={refreshVpn}
             disabled={saving || vpnCodeSaving || verifying} onBusyChange={setVpnPreferencesSaving}
             onSaved={saved => { setConfig(current => current ? { ...current, ...saved } : current); setVpnProvider(saved.vpnProvider || 'none'); setVpnCountries(saved.vpnCountries); }} />
 
@@ -585,8 +587,8 @@ export default function SettingsPage() {
             >
               <div className={styles.vpnCardHeader}>
                 <span className={styles.vpnCardName}>ExpressVPN</span>
-                <span className={vpnLive?.provider === 'expressvpn' && vpnLive.ready ? styles.vpnCardStatusReady : hasVpnCode ? styles.vpnCardStatusWarn : styles.vpnCardStatusOff}>
-                  {vpnLive?.provider === 'expressvpn' && vpnLive.ready ? t('vpn.statusConnected') : hasVpnCode ? (vpnLive?.provider === 'expressvpn' && vpnLive.sidecarRunning === false ? t('vpn.statusSidecarOffline') : t('vpn.statusCodeSaved')) : t('vpn.statusNotSetUp')}
+                <span className={express?.ready ? styles.vpnCardStatusReady : expressStatus === 'statusNotSetUp' ? styles.vpnCardStatusOff : styles.vpnCardStatusWarn}>
+                  {t(`vpn.${expressStatus}`)}
                 </span>
               </div>
               <span className={styles.vpnCardDesc}>{t('vpn.expressVpnDesc')}</span>
@@ -603,7 +605,9 @@ export default function SettingsPage() {
             <button type="button" className={`${styles.vpnCard} ${vpnProvider === 'mullvad' ? styles.vpnCardActive : ''}`} aria-pressed={vpnProvider === 'mullvad'} disabled={configBusy} onClick={() => setVpnProvider('mullvad')}>
               <div className={styles.vpnCardHeader}>
                 <span className={styles.vpnCardName}>Mullvad</span>
-                <span className={vpnLive?.provider === 'mullvad' && vpnLive.ready ? styles.vpnCardStatusReady : styles.vpnCardStatusOff}>{vpnLive?.provider === 'mullvad' && vpnLive.ready ? t('vpn.statusReady') : t('vpn.statusNotSetUp')}</span>
+                <span className={vpnLive?.provider === 'mullvad' && vpnLive.ready ? styles.vpnCardStatusReady : styles.vpnCardStatusOff}>
+                  {vpnLive?.provider === 'mullvad' ? t(`vpn.${vpnStatusKey(vpnLive)}`) : t('vpn.statusNotSetUp')}
+                </span>
               </div>
               <span className={styles.vpnCardDesc}>{t('vpn.mullvadDesc')}</span>
             </button>
@@ -617,79 +621,79 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className={styles.vpnActivation}>
-            <div className={styles.vpnCodeHeader}>
-              <label className={styles.label} htmlFor={hasVpnCode && !editingVpnCode ? undefined : 'vpn-activation-input'}>
-                {t('vpn.activationCode')}
-              </label>
-              {hasVpnCode && (
+          {canEditVpnCode ? (
+            <div className={styles.vpnActivation}>
+              <div className={styles.vpnCodeHeader}>
+                <label className={styles.label} htmlFor={editingVpnCode ? 'vpn-activation-input' : undefined}>
+                  {t('vpn.activationCode')}
+                </label>
+                <span className={styles.vpnCodeSaved}>{t('vpn.codeSavedSuffix')}</span>
+                <button
+                  type="button"
+                  className={styles.vpnCodeChange}
+                  aria-expanded={editingVpnCode}
+                  disabled={configBusy}
+                  onClick={(event) => {
+                    setVpnActivationCode('');
+                    setVpnCodeMessage('');
+                    setEditingVpnCode(!editingVpnCode);
+                    if (editingVpnCode) event.currentTarget.focus();
+                  }}
+                >
+                  {t(editingVpnCode ? 'vpn.cancel' : 'vpn.change')}
+                </button>
+              </div>
+              {editingVpnCode && (
                 <>
-                  <span className={styles.vpnCodeSaved}>{t('vpn.codeSavedSuffix')}</span>
-                  <button
-                    type="button"
-                    className={styles.vpnCodeChange}
-                    aria-expanded={editingVpnCode}
-                    disabled={configBusy}
-                    onClick={(event) => {
-                      setVpnActivationCode('');
-                      setVpnCodeMessage('');
-                      setEditingVpnCode(!editingVpnCode);
-                      if (editingVpnCode) event.currentTarget.focus();
-                    }}
-                  >
-                    {t(editingVpnCode ? 'vpn.cancel' : 'vpn.change')}
-                  </button>
+                  <div className={styles.vpnCodeRow}>
+                    <input
+                      ref={vpnInput}
+                      id="vpn-activation-input"
+                      type="password"
+                      autoComplete="new-password"
+                      className={styles.input}
+                      placeholder={t('vpn.activationCodePlaceholder')}
+                      value={vpnActivationCode}
+                      disabled={configBusy}
+                      onChange={(event) => setVpnActivationCode(event.target.value)}
+                    />
+                    <a
+                      href="https://www.expressvpn.com/setup"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.vpnGetCode}
+                      title={t('vpn.getCodeTitle')}
+                    >
+                      {t('vpn.getCode')}
+                    </a>
+                  </div>
+                  <div className={styles.vpnSteps}>
+                    <div className={styles.vpnStep}>
+                      <span className={styles.vpnStepNum}>1</span>
+                      <span>{t.rich('vpn.step1', { link: (chunks) => <a href="https://www.expressvpn.com/setup" target="_blank" rel="noopener noreferrer">{chunks}</a> })}</span>
+                    </div>
+                    <div className={styles.vpnStep}>
+                      <span className={styles.vpnStepNum}>2</span>
+                      <span>{t('vpn.step2')}</span>
+                    </div>
+                  </div>
+                  <div className={styles.actions}>
+                    <button
+                      type="button"
+                      className={styles.saveButton}
+                      disabled={configBusy || !vpnActivationCode.trim()}
+                      onClick={saveVpnCode}
+                    >
+                      {vpnCodeSaving ? t('vpn.saving') : t('vpn.updateCode')}
+                    </button>
+                  </div>
                 </>
               )}
+              {vpnCodeMessage && <span className={styles.message} role="status">{vpnCodeMessage}</span>}
             </div>
-            {(!hasVpnCode || editingVpnCode) && (
-              <>
-                <div className={styles.vpnCodeRow}>
-                  <input
-                    ref={vpnInput}
-                    id="vpn-activation-input"
-                    type="password"
-                    autoComplete="new-password"
-                    className={styles.input}
-                    placeholder={t('vpn.activationCodePlaceholder')}
-                    value={vpnActivationCode}
-                    disabled={configBusy}
-                    onChange={(event) => setVpnActivationCode(event.target.value)}
-                  />
-                  <a
-                    href="https://www.expressvpn.com/setup"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.vpnGetCode}
-                    title={t('vpn.getCodeTitle')}
-                  >
-                    {t('vpn.getCode')}
-                  </a>
-                </div>
-                <div className={styles.vpnSteps}>
-                  <div className={styles.vpnStep}>
-                    <span className={styles.vpnStepNum}>1</span>
-                    <span>{t.rich('vpn.step1', { link: (chunks) => <a href="https://www.expressvpn.com/setup" target="_blank" rel="noopener noreferrer">{chunks}</a> })}</span>
-                  </div>
-                  <div className={styles.vpnStep}>
-                    <span className={styles.vpnStepNum}>2</span>
-                    <span>{t('vpn.step2')}</span>
-                  </div>
-                </div>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={styles.saveButton}
-                    disabled={configBusy || !vpnActivationCode.trim()}
-                    onClick={saveVpnCode}
-                  >
-                    {vpnCodeSaving ? t('vpn.saving') : hasVpnCode ? t('vpn.updateCode') : t('vpn.saveCode')}
-                  </button>
-                </div>
-              </>
-            )}
-            {vpnCodeMessage && <span className={styles.message} role="status">{vpnCodeMessage}</span>}
-          </div>
+          ) : vpnProvider === 'expressvpn' && config.expressVpnManaged && (
+            <p className={styles.toggleHint}>{t('vpn.containerSetup')}</p>
+          )}
 
           <div className={styles.vpnStealthInfo}>
             <h3 className={styles.vpnStealthTitle}>{t('vpn.stealthTitle')}</h3>

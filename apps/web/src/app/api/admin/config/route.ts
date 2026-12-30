@@ -15,6 +15,7 @@ import { updateCronInterval } from '@/lib/cron';
 import { requireAdminApi } from '@/lib/admin-guard';
 import { isAggregatorSource } from '@/lib/scraper/navigate';
 import { validateInferenceSelection } from '@/lib/scraper/inference-selection';
+import { expressVpnManaged } from '@/lib/scraper/vpn/expressvpn/connection';
 import { getCountryProfile } from '@/lib/scraper/country-profiles';
 
 /**
@@ -36,6 +37,7 @@ function stripHashes(config: Record<string, unknown>, credentials: ProviderCrede
     ...rest,
     communityApiKey: typeof config.communityApiKey === 'string' ? maskSecret(config.communityApiKey) : null,
     hasVpnActivationCode: Boolean(config.vpnActivationCode),
+    expressVpnManaged: expressVpnManaged(),
     hasAnthropicKey: hasStoredKey('anthropic'), hasOpenaiKey: hasStoredKey('openai'), hasGoogleKey: hasStoredKey('google'),
     providerCredentials: credentials, providerDescriptors: providerDescriptors(),
     isSelfHosted: process.env.SELF_HOSTED === 'true',
@@ -199,6 +201,9 @@ export async function PATCH(request: NextRequest) {
     if (body.vpnProvider !== null && (typeof body.vpnProvider !== 'string' || !validProviders.includes(body.vpnProvider))) {
       return apiError(`vpnProvider must be one of: ${validProviders.join(', ')}`, 400);
     }
+    if (body.vpnProvider === 'expressvpn' && !expressVpnManaged() && !existingConfig?.vpnActivationCode) {
+      return apiError('Set up ExpressVPN with the installer before selecting it.', 400);
+    }
     data.vpnProvider = body.vpnProvider;
   }
   if (body.vpnCountries !== undefined) {
@@ -219,10 +224,15 @@ export async function PATCH(request: NextRequest) {
       return apiError('Mullvad countries require a supported browser profile', 400);
     }
   }
-  if (typeof body.vpnActivationCode === 'string' && body.vpnActivationCode.length > 0) {
-    data.vpnActivationCode = encryptSecret(body.vpnActivationCode);
-  } else if (body.vpnActivationCode === null) {
-    data.vpnActivationCode = null;
+  if (body.vpnActivationCode !== undefined) {
+    if (expressVpnManaged() || !existingConfig?.vpnActivationCode) {
+      return apiError('Configure the ExpressVPN activation code on the container host.', 400);
+    }
+    const code = body.vpnActivationCode;
+    if (code !== null && (typeof code !== 'string' || !code.trim())) {
+      return apiError('Enter a nonempty activation code.', 400);
+    }
+    data.vpnActivationCode = code === null ? null : encryptSecret(code.trim());
   }
 
   if (body.customBaseUrl !== undefined) {
