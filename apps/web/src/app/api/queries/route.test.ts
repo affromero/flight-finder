@@ -48,6 +48,9 @@ vi.mock('@/lib/prisma', () => {
 });
 
 const mockIsMultiUserEnabled = vi.fn().mockResolvedValue(false);
+const scrape = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+
+vi.mock('@/lib/scraper/run-scrape', () => ({ runFullScrapeForQuery: scrape }));
 
 vi.mock('@/lib/multi-user', () => ({
   isMultiUserEnabled: () => mockIsMultiUserEnabled(),
@@ -261,6 +264,7 @@ describe('POST /api/queries', () => {
     expect(body.data.queries).toHaveLength(1);
     expect(body.data.queries[0].origin).toBe('JFK');
     expect(body.data.queries[0].deleteToken).toBeDefined();
+    expect(scrape).toHaveBeenCalledWith(body.data.queries[0].id);
   });
 
   it('caps flexibility at 14 days', async () => {

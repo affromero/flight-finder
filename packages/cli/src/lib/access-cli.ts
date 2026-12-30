@@ -4,7 +4,7 @@ export function registerAccessCommands(program: Command): void {
   program
     .command("access <operation> [principalId] [deviceName]")
     .description(
-      "Local access administration: initialize, setup, reset, list, device, origin, origins",
+      "Local access administration: initialize, setup, reset, list, device, origin, origins, agent, approver, agents, revoke-agent",
     )
     .action(
       async (
@@ -41,8 +41,12 @@ export function registerAccessCommands(program: Command): void {
             console.log(`Access origin configured: ${publicBaseUrl}. Open this address to sign in. Additional addresses require SIDEDOOR_PASSWORD_ORIGINS.`);
             return;
           }
-          if (!['initialize', 'setup', 'reset', 'list', 'device', 'prepare', 'finalize'].includes(operation))
-            throw new Error('Use access initialize, setup, reset, list, device, or origin.');
+          const { flightCommands, manageFlightDevice } = await import(
+            '../../../../apps/web/src/lib/flight-agent/devices'
+          );
+          const flightCommand = flightCommands.includes(operation);
+          if (!flightCommand && !['initialize', 'setup', 'reset', 'list', 'device', 'prepare', 'finalize'].includes(operation))
+            throw new Error('Use access initialize, setup, reset, list, device, origin, agent, approver, agents or revoke-agent.');
           if (operation === "prepare" || operation === "finalize") {
             if (args.length !== 1)
               throw new Error(`Use access ${operation}.`);
@@ -68,13 +72,17 @@ export function registerAccessCommands(program: Command): void {
             readLocalSetupInput,
             readLocalResetInput,
           } = await import("thesidedoor-core/access");
-          parseAccessCommand(args);
+          if (!flightCommand) parseAccessCommand(args);
           const { prisma } = await import("@/lib/prisma");
           database = prisma;
           const { FlightFinderAccessStore } =
             await import("../../../../apps/web/src/lib/sidedoor/access/access-store");
           const store = new FlightFinderAccessStore();
           const access = new AccessService({ store });
+          if (flightCommand) {
+            console.log(await manageFlightDevice(access, args));
+            return;
+          }
           console.log(
             await executeAccessCommand(access, args, {
               initialize: async () => {

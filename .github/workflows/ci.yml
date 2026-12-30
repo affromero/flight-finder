@@ -38,6 +38,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 55443:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
       postgres:
         image: postgres:16-alpine
         env:
@@ -64,6 +73,10 @@ jobs:
       - run: npm ci
       - run: npm run db:generate
       - run: npm run db:push
+      - run: npm run test --workspace=@flight-finder/web -- src/lib/flight-agent/tests/approvals.integration.test.ts
+        env:
+          FLIGHT_AGENT_INTEGRATION_TESTS: '1'
+          REDIS_URL: redis://127.0.0.1:55443/15
       - run: npm run test --workspace=@flight-finder/web -- src/lib/account-migration.integration.test.ts
 
   install-smoke:

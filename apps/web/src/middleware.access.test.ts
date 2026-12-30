@@ -88,6 +88,19 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("shared middleware admission", () => {
+  it("delegates only the flight endpoints to scoped handlers and keeps device access separate", async () => {
+    const { manageFlightDevice } = await import("./lib/flight-agent/devices");
+    const machine = await manageFlightDevice(boundary.fixture!.access, ["agent", "owner"]);
+    for (const path of ["/api/mcp", "/api/agent/flights", "/api/agent/approval", "/llms.txt"]) {
+      expect((await run(path, { machine })).status).toBe(200);
+    }
+    for (const path of ["/api/mcp/other", "/api/agent", "/api/queries", "/api/admin/config"]) {
+      expect((await run(path, { machine })).status).toBe(401);
+    }
+    const response = await run("/api/mcp", { method: "POST", machine, origin: "https://wrong.example" });
+    expect(response.status).toBe(403);
+  });
+
   it("redirects browsers to access while preserving their destination and answers APIs with 401", async () => {
     const response = await run("/q/example?view=history");
     expect(response.status).toBe(307);
