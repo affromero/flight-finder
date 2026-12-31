@@ -5,12 +5,12 @@ In Unraid, open **Tools → Open Terminal**. Use the copy button below, paste on
 ```bash
 (
   set -e
-  rev=914e8892ae11c080c6ece5abe9f04277e6bfe652
+  rev=b5078058aa49313405f7ca552700ca119eb3ad92
   url="https://raw.githubusercontent.com/affromero/flight-finder/$rev/scripts/vpn/nordvpn/unraid/run.sh"
   trial=$(mktemp /tmp/nord-check.XXXXXXXX)
   trap 'rm -f "$trial"' EXIT
   curl -qfsS --max-time 60 "$url" -o "$trial"
-  echo "86280d17346b940ff362779dd5a72ad5770f0547e772a5fcd6c2c633f9a6a5dc  $trial" | sha256sum -c -
+  echo "c9b6b79bfd2139351c07f08feb4503c697ea9ce83bed890edc987989e0275b7e  $trial" | sha256sum -c -
   bash "$trial" --live "$rev"
 )
 ```

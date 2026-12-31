@@ -12,7 +12,7 @@ network and can use a NordVPN device slot.
 2. In Unraid, go to **Tools → Open Terminal**. Copy the entire block below,
    paste it once and press Enter. Give Docker a few minutes to build.
 3. Wait for **Enter access token**. Paste the token there and press Enter.
-   The input stays hidden. Never paste a token at the shell prompt. Ctrl+C cancels the test.
+   Input stays hidden. Never paste a token at the shell prompt. Ctrl+C cancels.
 
 ```sh
 (
@@ -21,26 +21,30 @@ network and can use a NordVPN device slot.
   trial=$(mktemp -d /tmp/nord-check.XXXXXXXX)
   trap 'rm -f "$trial/run.sh" "$trial/check.sh" "$trial/Dockerfile"; rmdir "$trial"' EXIT
   cd "$trial"
-  url=https://raw.githubusercontent.com/affromero/flight-finder/5a39ef28823ffc38d8f919f301d59051f6a4555f/scripts/vpn/nordvpn/token
+  url=https://raw.githubusercontent.com/affromero/flight-finder/b5078058aa49313405f7ca552700ca119eb3ad92/scripts/vpn/nordvpn/token
   for f in run.sh check.sh Dockerfile; do
     curl -qfsS --max-time 60 "$url/$f" -o "$f"
   done
   printf '%s\n' \
-    'b617419ec136f0a2b721a85b623b92de1fc1d393c888636e5f0a3500ffde62d6  run.sh' \
-    '224356911d9569d57844c8b4c05818a2f0b12c5bb903c13ac79c351f5a46ebc7  check.sh' \
+    '838c0f29cd826f08205de2d74d0256db1a7e51d5f79eda62c5b2a344113bdce3  run.sh' \
+    'dfd3454bf174ed941260c5d90c857383e6096f5b6e6ced311a7c56624d252e07  check.sh' \
     'b6cc197678a458c09bd5f8465181fa066a63936a9368b5388141c5afa1e80af7  Dockerfile' | sha256sum -c -
   bash run.sh --live
 )
 ```
 
-Expect a US connection, a switch to Germany and a German reconnect. After
-both disconnects, the test checks that a new IPv4 TCP connection is blocked.
-A passing run ends with **Token trial passed**. Reply in [#393](https://github.com/affromero/flight-finder/issues/393)
-with **passed** or the step that stopped. Keep the token, screenshots and logs private.
+4. In [#393](https://github.com/affromero/flight-finder/issues/393), reply with **only the line starting with `FF-NORD-2`**.
+   If it never appears, just say “no result line”. Please keep tokens,
+   screenshots and logs private.
+5. **Revoke the test token** in Nord Account if it is still listed. Closing
+   the terminal can interrupt sign-out.
 
-The client attempts to sign out before Docker removes the container.
-A forced stop can interrupt sign-out. **Revoke the test token in Nord Account** if
-it is still listed. Use a separate token for any other devices.
+## Reading the result
+
+A successful run ends with `complete passed signed-out` and confirmation that
+the trial container was removed. The result line gives the CPU architecture,
+where the test stopped, what it found and whether the client signed out.
+It contains no addresses or account details.
 
 ## What runs
 
@@ -56,8 +60,14 @@ temporary writable directories, no host mounts and no published ports.
 Use a trusted NAS. Administrators can inspect running containers, and the
 host may swap temporary data to disk.
 
-NordVPN reads the token directly. With IPv6 disabled, the test compares the
-client's country with Cloudflare's [trace](https://developers.cloudflare.com/fundamentals/reference/cdn-cgi-endpoint/)
-over HTTPS through NordLynx. The disconnect probe uses a documentation
-address and a second firewall rule to catch any packet that gets through.
-This checks one kind of traffic. It leaves DNS, UDP and IPv6 untested.
+The client connects to the US, switches to Germany, disconnects and reconnects
+to Germany. At each stop, it makes two HTTPS requests to [Cloudflare](https://developers.cloudflare.com/fundamentals/reference/cdn-cgi-endpoint/).
+One uses NordLynx explicitly. The other uses the route an app would take.
+Both must go through the tunnel and match the selected country. The US and
+German exits must have different addresses. If the tunnel request times out
+or cannot connect, the test reports it and retries once.
+
+After each disconnect, the test checks that the kill switch blocks a new IPv4
+TCP connection. A second firewall rule catches any packet that gets through.
+The test uses fixed IP addresses and disables IPv6. It cannot verify general
+DNS, UDP or IPv6 traffic.
