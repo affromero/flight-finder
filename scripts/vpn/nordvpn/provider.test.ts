@@ -213,6 +213,34 @@ test('cancelling an in-flight switch holds off a second switch and requires reco
   assert.equal(state.running, false);
 });
 
+test('a switch waits for the new tunnel before querying its exit', async t => {
+  const { vpn, state } = await fixture(t);
+  await vpn.connect('US');
+  let switching = false;
+  state.override = (req, res) => {
+    if (req.method === 'PUT' && req.url === '/v1/vpn/settings') {
+      switching = true;
+      state.running = false;
+      return void res.end('running');
+    }
+    if (req.url !== '/v1/vpn/status') return void res.writeHead(503).end();
+    if (!switching) return void res.end('{"status":"running"}');
+    state.override = (next, reply) => {
+      if (next.url !== '/v1/vpn/status') return void reply.writeHead(503).end();
+      state.override = undefined;
+      state.running = true;
+      state.country = 'Germany';
+      state.ip = de;
+      reply.end('{"status":"running"}');
+    };
+    res.end('{"status":"starting"}');
+  };
+  assert.equal(await vpn.connect('DE'), true);
+  assert.equal((await vpn.getStatus()).currentCountry, 'DE');
+  await vpn.disconnect();
+  assert.deepEqual(await vpn.getStatus(), offline);
+});
+
 test('one deadline bounds a stuck transition', async t => {
   const { options, state } = await fixture(t);
   const vpn = new NordVpnLab({ ...options, timeoutMs: 250 });

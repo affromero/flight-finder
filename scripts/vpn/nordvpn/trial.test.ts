@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Containers, prepare, type Docker } from './containers.ts';
+import { NordVpnLab } from './provider.ts';
 import { Trial, exercise } from './trial.ts';
 
 const control = 'http://127.0.0.1:8000';
@@ -20,7 +21,7 @@ function simulation() {
   const state = {
     running: true, country: 'United States', allowAnonymous: false, mismatched: false,
     dns: 'nameserver 127.0.0.1', stopped: timeout(), requireStart: false,
-    transitions: [] as string[], probes: [] as string[],
+    transitions: [] as string[], probes: [] as string[], startup: [] as string[],
   };
   const docker: Docker = async (args, deadline, input) => {
     deadline.throwIfAborted();
@@ -51,7 +52,8 @@ function simulation() {
     if (!args.includes('--json')) {
       if (url === control + '/v1/publicip/ip') return ok(JSON.stringify({ public_ip: ip }) + '\n200');
       assert.equal(url, control + '/v1/vpn/status');
-      return ok(JSON.stringify({ status: state.running ? 'running' : 'stopped' }) + '\n200');
+      const status = state.startup.shift() ?? (state.running ? 'running' : 'stopped');
+      return ok(JSON.stringify({ status }) + '\n200');
     }
     assert.ok(args.includes('PUT'));
     if (url === control + '/v1/vpn/settings') {
@@ -85,6 +87,40 @@ test('a trial verifies both countries, two stops and a reconnect, with no identi
   assert.ok(!lines.join(' ').includes(key));
   assert.match(lines.join(' '), /request timed out/);
   assert.doesNotMatch(lines.join(' '), /\b\d+\.\d+\.\d+\.\d+\b/);
+});
+
+test('a ready control API can precede the initial tunnel', async () => {
+  const { state, run } = simulation();
+  state.startup.push('stopped', 'starting', 'starting');
+  await run();
+  assert.equal(state.probes[0], 'United States');
+  assert.deepEqual(state.transitions, ['switch', 'stop', 'restart', 'stop']);
+});
+
+test('boot requires a verified US exit before switching countries', async () => {
+  const { state, trial } = simulation();
+  const vpn = new NordVpnLab(trial);
+  await assert.rejects(vpn.connect('DE'), /initial/i);
+  assert.deepEqual(state.transitions, []);
+  assert.deepEqual(state.probes, []);
+});
+
+test('cancelling startup skips further probes and country changes', async () => {
+  const { state, trial } = simulation();
+  state.startup.push('starting');
+  await assert.rejects(exercise(trial, AbortSignal.timeout(40), () => {}), { name: 'TimeoutError' });
+  assert.deepEqual(state.transitions, []);
+  assert.deepEqual(state.probes, []);
+});
+
+test('a failed start or an unexpected state stops verification', async () => {
+  for (const sequence of [['starting', 'stopped'], ['unknown']]) {
+    const { state, run } = simulation();
+    state.startup.push(...sequence);
+    await assert.rejects(run(), /initial/i);
+    assert.deepEqual(state.transitions, []);
+    assert.deepEqual(state.probes, []);
+  }
 });
 
 test('an open control endpoint, foreign DNS or a mismatched address stops the trial before switching', async () => {

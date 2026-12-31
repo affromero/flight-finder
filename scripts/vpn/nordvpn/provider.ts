@@ -10,7 +10,7 @@ const countries = ['US', 'DE'];
 const addressProbe = 'http://address.test/ip';
 export type ControlRoute = '/v1/vpn/status' | '/v1/vpn/settings' | '/v1/publicip/ip';
 type Route = ControlRoute | typeof addressProbe;
-type Session = 'idle' | 'unconfirmed' | CountryProfile;
+type Session = 'idle' | 'booting' | 'unconfirmed' | CountryProfile;
 interface Fixture {
   controlPort: number;
   proxyPort: number;
@@ -112,7 +112,7 @@ export class NordVpnLab implements Omit<VpnProvider, 'type'> {
       // a verified getStatus() before it changes this dedicated connection.
       this.#transport = options;
       this.#timeout = 90_000;
-      this.#session = profile('US');
+      this.#session = 'booting';
       return;
     }
     this.#transport = new Loopback(options);
@@ -151,6 +151,24 @@ export class NordVpnLab implements Omit<VpnProvider, 'type'> {
     return readField(await this.#transport.request('/v1/vpn/status', signal), 'status');
   }
 
+  async #waitForStart(signal: AbortSignal): Promise<string> {
+    let state = await this.#status(signal);
+    // A fresh control socket can be ready before Gluetun starts OpenVPN.
+    // Once startup begins, a stop is final. Never restart it from a status read.
+    if (this.#session === 'booting') {
+      const until = performance.now() + 10_000;
+      while (state === 'stopped' && performance.now() < until) {
+        await delay(250, undefined, { signal });
+        state = await this.#status(signal);
+      }
+    }
+    while (state === 'starting') {
+      await delay(250, undefined, { signal });
+      state = await this.#status(signal);
+    }
+    return state;
+  }
+
   async #setStatus(status: 'running' | 'stopped', signal: AbortSignal): Promise<void> {
     const outcome = readField(await this.#transport.request('/v1/vpn/status', signal, { status }), 'outcome');
     if (outcome !== status && outcome !== 'already ' + status) throw Error('Unconfirmed VPN transition');
@@ -168,6 +186,13 @@ export class NordVpnLab implements Omit<VpnProvider, 'type'> {
   async getStatus(caller?: AbortSignal): Promise<VpnStatus> {
     return this.#exclusive(caller, async signal => {
       if (this.#session === 'unconfirmed') throw Error('Disconnect to recover the VPN fixture');
+      if (this.#session === 'booting') {
+        if (await this.#waitForStart(signal) !== 'running') throw Error('Initial tunnel did not start');
+        const target = profile('US');
+        const result = await this.#verify(target, signal);
+        this.#session = target;
+        return result;
+      }
       const status = await this.#status(signal);
       if (status === 'stopped') {
         this.#session = 'idle';
@@ -184,6 +209,7 @@ export class NordVpnLab implements Omit<VpnProvider, 'type'> {
     if (!countries.includes(code)) return false;
     const target = profile(code);
     return this.#exclusive(caller, async signal => {
+      if (this.#session === 'booting') throw Error('Verify the initial tunnel before switching');
       if (this.#session === 'unconfirmed') throw Error('Disconnect to recover the VPN fixture');
       const initial = await this.#status(signal);
       if (initial !== 'stopped' && (this.#session === 'idle' || initial !== 'running')) {
@@ -196,12 +222,7 @@ export class NordVpnLab implements Omit<VpnProvider, 'type'> {
       // A changed selection restarts Gluetun. An unchanged selection does not.
       if (result === 'settings left unchanged') await this.#setStatus('running', signal);
       else if (result !== 'running') throw Error('Unconfirmed VPN selection');
-      let state = await this.#status(signal);
-      while (state === 'starting') {
-        await delay(50, undefined, { signal });
-        state = await this.#status(signal);
-      }
-      if (state !== 'running') throw Error('VPN did not start');
+      if (await this.#waitForStart(signal) !== 'running') throw Error('VPN did not start');
       await this.#verify(target, signal);
       this.#session = target;
       return true;
