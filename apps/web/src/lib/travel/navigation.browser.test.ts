@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Browser } from 'playwright';
+import type { Browser, Request } from 'playwright';
 import { launchBrowser } from '../scraper/browser';
 import { guardTravelNavigation } from './navigation';
 
@@ -10,7 +10,14 @@ describe.skipIf(process.env.TRAVEL_BROWSER_TESTS !== '1')('guarded browser redir
   let origin: string;
   let forbiddenRequests = 0;
   let postRedirectDestinations = 0;
-  beforeEach(() => { forbiddenRequests = 0; postRedirectDestinations = 0; });
+  const loopHops: number[] = [];
+  let successRequests = 0;
+  beforeEach(() => {
+    forbiddenRequests = 0;
+    postRedirectDestinations = 0;
+    loopHops.length = 0;
+    successRequests = 0;
+  });
   beforeAll(async () => {
     server = createServer((request, response) => {
       const url = new URL(request.url!, 'http://fixture');
@@ -30,8 +37,10 @@ describe.skipIf(process.env.TRAVEL_BROWSER_TESTS !== '1')('guarded browser redir
         response.writeHead(Number(url.searchParams.get('status')), { location: '/post-result' }); response.end(); return;
       }
       if (url.pathname === '/post-result') postRedirectDestinations++;
+      if (url.pathname === '/success') successRequests++;
       if (url.pathname === '/loop') {
         const hop = Number(url.searchParams.get('hop') ?? 0), count = Number(url.searchParams.get('count') ?? 11);
+        loopHops.push(hop);
         response.writeHead(302, { location: hop + 1 < count ? `/loop?hop=${hop + 1}&count=${count}` : '/success' }); response.end(); return;
       }
       if (url.pathname === '/embedded') {
@@ -162,6 +171,20 @@ describe.skipIf(process.env.TRAVEL_BROWSER_TESTS !== '1')('guarded browser redir
     } finally { await context.close(); }
   });
 
+  function isLoopFailure(request: Request) {
+    const url = new URL(request.url());
+    // location.replace can cancel an earlier document while the chain continues.
+    return request.isNavigationRequest() && url.origin === origin && url.pathname === '/loop'
+      && url.searchParams.get('count') === '11' && request.failure()?.errorText !== 'net::ERR_ABORTED';
+  }
+
+  function expectBlockedLoop(request: Request, allowedHops: number[]) {
+    expect(request.failure()?.errorText).toBe('net::ERR_BLOCKED_BY_CLIENT');
+    const hop = Number(new URL(request.url()).searchParams.get('hop'));
+    expect(allowedHops).toContain(hop);
+    expect(loopHops).toEqual(Array.from({ length: hop + 1 }, (_, index) => index));
+  }
+
   it('retains the ten-hop limit for an ordinary guarded page and rejects longer chains', async () => {
     const page = await browser.newPage();
     try {
@@ -169,10 +192,14 @@ describe.skipIf(process.env.TRAVEL_BROWSER_TESTS !== '1')('guarded browser redir
       await page.goto(`${origin}/loop?count=10`);
       await page.waitForURL(`${origin}/success`);
       await guard.settle();
+      expect(successRequests).toBe(1);
+      expect(loopHops).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      loopHops.length = 0;
       guard.reset();
-      const failed = page.waitForEvent('requestfailed', { predicate: request => new URL(request.url()).pathname === '/loop', timeout: 5000 });
+      const failed = page.waitForEvent('requestfailed', { predicate: isLoopFailure, timeout: 5000 });
       await page.goto(`${origin}/loop?count=11`);
-      expect((await failed).failure()?.errorText).toMatch(/ERR_BLOCKED_BY_CLIENT/);
+      expectBlockedLoop(await failed, [10]);
+      expect(successRequests).toBe(1);
     } finally { await page.close(); }
   });
 
@@ -182,9 +209,11 @@ describe.skipIf(process.env.TRAVEL_BROWSER_TESTS !== '1')('guarded browser redir
       const page = await context.newPage();
       const guard = await guardTravelNavigation(page, 'fixture', allowed);
       await page.goto(`${origin}/popup?action=${encodeURIComponent('/loop?count=11')}`);
-      const failed = context.waitForEvent('requestfailed', { predicate: request => new URL(request.url()).pathname === '/loop', timeout: 5000 });
+      const failed = context.waitForEvent('requestfailed', { predicate: isLoopFailure, timeout: 5000 });
       await page.getByRole('button', { name: 'Open provider' }).click({ noWaitAfter: true });
-      expect((await failed).failure()?.errorText).toMatch(/ERR_BLOCKED_BY_CLIENT/);
+      // A popup can start before it has a frame, so it reserves one redirect.
+      expectBlockedLoop(await failed, [9, 10]);
+      expect(successRequests).toBe(0);
       expect(guard.status()).toBe(200);
       await page.goto(`${origin}/redirect`);
       await page.waitForURL(`${origin}/success`);

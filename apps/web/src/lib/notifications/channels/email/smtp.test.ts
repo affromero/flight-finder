@@ -55,6 +55,34 @@ async function smtpFixture(advertiseTls: boolean) {
 
 const alert = { title: 'Flight price alert', body: 'Your flight dropped to EUR 250.', url: '', data: {} };
 
+describe('SMTP addresses for price alerts', () => {
+  it('delivers to the right mailbox when a display name contains a comma', async () => {
+    const fixture = await smtpFixture(false);
+    try {
+      await sendEmail({
+        ...fixture.config,
+        host: '127.0.0.1',
+        from: 'Price Alerts <sender@example.com>',
+        to: '"Lee, Dana" <recipient@example.com>',
+      }, alert);
+      expect(fixture.commands.filter(line => /^(MAIL FROM|RCPT TO):/.test(line))).toEqual([
+        'MAIL FROM:<sender@example.com>',
+        'RCPT TO:<recipient@example.com>',
+      ]);
+      expect(fixture.messages).toEqual([expect.stringContaining(alert.body)]);
+    } finally { await fixture.close(); }
+  });
+
+  it.each(['from', 'to'])('refuses a malformed %s address before delivering the alert', async field => {
+    const fixture = await smtpFixture(false);
+    try {
+      const config = { ...fixture.config, host: '127.0.0.1', [field]: 'dana@example.com Dana' };
+      await expect(sendEmail(config, alert)).rejects.toMatchObject({ code: 'EENVELOPE' });
+      expect(fixture.messages).toEqual([]);
+    } finally { await fixture.close(); }
+  });
+});
+
 describe('SMTP encryption for private notification channels', () => {
   it.each([true, false])('refuses a plaintext server before sending a private alert (authentication: %s)', async authenticate => {
     const fixture = await smtpFixture(false);
