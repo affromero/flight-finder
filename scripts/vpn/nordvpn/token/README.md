@@ -21,21 +21,20 @@ network and can use a NordVPN device slot.
   trial=$(mktemp -d /tmp/nord-check.XXXXXXXX)
   trap 'rm -f "$trial/run.sh" "$trial/check.sh" "$trial/Dockerfile"; rmdir "$trial"' EXIT
   cd "$trial"
-  url=https://raw.githubusercontent.com/affromero/flight-finder/b5078058aa49313405f7ca552700ca119eb3ad92/scripts/vpn/nordvpn/token
+  url=https://raw.githubusercontent.com/affromero/flight-finder/17d3b36e3148c6771414176717aef74b16442c33/scripts/vpn/nordvpn/token
   for f in run.sh check.sh Dockerfile; do
     curl -qfsS --max-time 60 "$url/$f" -o "$f"
   done
   printf '%s\n' \
-    '838c0f29cd826f08205de2d74d0256db1a7e51d5f79eda62c5b2a344113bdce3  run.sh' \
-    'dfd3454bf174ed941260c5d90c857383e6096f5b6e6ced311a7c56624d252e07  check.sh' \
-    'b6cc197678a458c09bd5f8465181fa066a63936a9368b5388141c5afa1e80af7  Dockerfile' | sha256sum -c -
+    'a6bfd5647aecde6c0f16d0a1678cbcc360641bc0dfc2d8dd1cead3bf73a36eb4  run.sh' \
+    '4449d2e8935225cc325bd16a85eafb5113c41edfe481da807a749581bab692e4  check.sh' \
+    '35bb059748b91760a1bcdfdc9f27e36f87ce66e618cb30d3177c927e9a444d1e  Dockerfile' | sha256sum -c -
   bash run.sh --live
 )
 ```
 
-4. In [#393](https://github.com/affromero/flight-finder/issues/393), reply with **only the line starting with `FF-NORD-2`**.
-   If it never appears, just say “no result line”. Please keep tokens,
-   screenshots and logs private.
+4. In [#393](https://github.com/affromero/flight-finder/issues/393), reply with **only the line starting with `FF-NORD-3`**.
+   If it never appears, just say “no result line”.
 5. **Revoke the test token** in Nord Account if it is still listed. Closing
    the terminal can interrupt sign-out.
 
@@ -45,6 +44,10 @@ A successful run ends with `complete passed signed-out` and confirmation that
 the trial container was removed. The result line gives the CPU architecture,
 where the test stopped, what it found and whether the client signed out.
 It contains no addresses or account details.
+
+If you see `setup network-…`, the check stopped before asking for a token.
+A result like `US tunnel-routing` means NordVPN checked routing before the
+tunnel failed. It tells us how far the client got.
 
 ## What runs
 
@@ -57,6 +60,10 @@ Docker socket. The launcher builds the image from a pinned Debian base and
 checks the official NordVPN 6.2.1 package for the selected CPU. Only the
 container gets `NET_ADMIN` and the tunnel device. It has a read-only root,
 temporary writable directories, no host mounts and no published ports.
+Docker sets the network options inside the container before NordVPN starts.
+When NordVPN tries to set them again, the check reads back the settings and
+accepts only the expected values. The host settings stay untouched.
+
 Use a trusted NAS. Administrators can inspect running containers, and the
 host may swap temporary data to disk.
 
