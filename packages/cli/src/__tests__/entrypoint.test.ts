@@ -7,10 +7,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const register = new URL('../../register.mjs', import.meta.url).href;
 
 function runCli(args: string[], env: NodeJS.ProcessEnv = {}) {
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-    execFile(process.execPath, ['--import', 'tsx', '--import', './packages/cli/register.mjs', 'packages/cli/src/index.tsx', ...args], {
+    execFile(process.execPath, ['--import', 'tsx', '--import', register, 'packages/cli/src/index.tsx', ...args], {
       cwd: root,
       timeout: 15_000,
       env: { PATH: process.env.PATH, NODE_ENV: 'test', SELF_HOSTED: 'true', REDIS_URL: '',

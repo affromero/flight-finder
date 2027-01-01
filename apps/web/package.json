@@ -20,12 +20,12 @@
     "@prisma/client": "^7.10.1",
     "better-sqlite3": "^13.2.0",
     "ioredis": "^6.2.0",
-    "maplibre-gl": "^6.22.0",
+    "maplibre-gl": "^6.23.1",
     "mmdb-lib": "3.0.5",
     "next": "^16.5.3",
-    "next-intl": "^4.17.4",
+    "next-intl": "^4.17.5",
     "nodemailer": "^10.6.7",
-    "playwright": "^1.66.0",
+    "playwright": "^1.66.1",
     "plotly.js": "npm:plotly.js-basic-dist-min@3.5.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
@@ -39,7 +39,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@copilotkit/aimock": "^1.59.2",
+    "@copilotkit/aimock": "^1.62.0",
     "@eslint/js": "^10.0.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -54,7 +54,7 @@
     "eslint": "^10.17.0",
     "jsdom": "^31.3.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.76.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^5.0.1"
   }
 }
