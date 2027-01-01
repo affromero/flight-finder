@@ -2,9 +2,17 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { addBrowserSession, admitBrowserHousehold } from './access-browser-test.mjs';
 
 const server = process.env.HOTEL_MAP_BROWSER_URL ?? 'http://127.0.0.1:3016';
-assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(new URL(server).hostname), 'Use an isolated local server');
+const origin = new URL(server);
+const database = new URL(process.env.DATABASE_URL ?? '');
+const local = url => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.port;
+assert.ok(local(origin) && origin.protocol === 'http:' && origin.origin === server, 'Use a local test origin with an explicit port');
+assert.ok(local(database) && ['postgresql:', 'postgres:'].includes(database.protocol) && database.pathname === '/hotel_map_test', 'Use a disposable hotel_map_test database');
+assert.equal(process.env.APP_URL, server);
+assert.equal(process.env.CRON_ENABLED, 'false');
+assert.ok(process.env.TEST_ACCESS_NAME && process.env.TEST_ACCESS_PASSWORD, 'Set the test owner credentials');
 const output = resolve(process.env.HOTEL_MAP_BROWSER_OUTPUT ?? '/tmp/flight-finder-hotel-map-browser');
 await mkdir(output, { recursive: true });
 const caddy = await readFile(new URL('../Caddyfile', import.meta.url), 'utf8');
@@ -25,21 +33,69 @@ const offers = [base,
   { ...base, id: 'missing', propertyId: 'missing', hotelName: 'Location unavailable fixture', totalPrice: 580, location: null },
   { ...base, id: 'other-stay', checkIn: date(46), checkOut: date(49), totalPrice: 400 },
 ];
+const endpoint = server + '/api/admin/hotel-map';
+const denied = await fetch(endpoint, { redirect: 'manual' });
+assert.ok([401, 403, 307].includes(denied.status), 'Map settings require a signed-in owner');
+const token = await admitBrowserHousehold({ origin: server, password: process.env.TEST_ACCESS_PASSWORD });
+const headers = { 'Content-Type': 'application/json', Origin: server, Cookie: `ft-session=${token}` };
+const login = await fetch(server + '/api/auth/login', {
+  method: 'POST', headers, redirect: 'error',
+  body: JSON.stringify({ username: process.env.TEST_ACCESS_NAME }),
+});
+assert.equal(login.status, 200, 'The fixture owner can sign in');
+
+const versaTiles = 'https://tiles.versatiles.org';
+const styleUrl = versaTiles + '/assets/styles/colorful/style.json';
+async function checkOsmTile(responses) {
+  const style = responses.find(response => response.url() === styleUrl && response.ok());
+  assert.ok(style, 'The configured VersaTiles style loaded');
+  const { sources } = await style.json();
+  const templates = Object.values(sources).filter(source => source.type === 'vector').flatMap(source => source.tiles ?? []);
+  const tile = responses.find(response => {
+    if (response.status() !== 200) return false;
+    const url = new URL(response.url());
+    const parts = url.pathname.match(/^\/tiles\/(osm(?:-vector)?)\/\d+\/\d+\/\d+$/);
+    return url.origin === versaTiles && parts && templates.includes(`${versaTiles}/tiles/${parts[1]}/{z}/{x}/{y}`);
+  });
+  assert.ok(tile, 'An OSM tile from the active style returned 200');
+  assert.ok((await tile.body()).length > 0, 'The tile contains data');
+}
+
 const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] });
 const results = [];
 
 async function scenario(name, width, mode, test) {
   const context = await browser.newContext({ viewport: { width, height: 1000 }, locale: 'en-GB', serviceWorkers: 'block' });
+  await addBrowserSession(context, server, token);
+  const blocked = [];
+  const provider = mode === 'versatiles' ? versaTiles : 'https://tiles.openfreemap.org';
+  await context.route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === server) return route.continue();
+    const sent = await request.allHeaders();
+    if (['live', 'versatiles'].includes(mode) && url.origin === provider &&
+        ['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && !sent.cookie && !sent.referer && !sent.authorization) {
+      return route.continue();
+    }
+    blocked.push(url.origin);
+    return route.abort('blockedbyclient');
+  });
   await context.addCookies([{ name: 'map-privacy-canary', value: 'must-not-reach-map-resources', url: server }]);
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
+  const responses = [];
+  if (mode === 'versatiles') page.on('response', response => {
+    if (new URL(response.url()).origin === versaTiles) responses.push(response);
+  });
   const errors = []; const traffic = []; const violations = [];
   await page.exposeFunction('recordMapCspViolation', value => violations.push(value));
   await page.addInitScript(() => document.addEventListener('securitypolicyviolation', event => window.recordMapCspViolation({ directive: event.violatedDirective, blocked: event.blockedURI })));
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => { if (/openfreemap|versatiles|\/maplibre\/|\/maps\/|unlisted\.example/.test(request.url())) traffic.push({ url: request.url(), headers: request.headers() }); });
   await page.route(`${server}/hotels`, async route => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRedirects: 0 });
+    assert.equal(response.status(), 200, 'The fixture can open the hotel page');
     await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': csp } });
   });
   await page.route('**/api/hotels**', route => {
@@ -67,7 +123,8 @@ async function scenario(name, width, mode, test) {
     await page.getByRole('button', { name: 'Open hotel map', exact: true }).waitFor();
     assert.equal(traffic.length, 0, 'No map requests before activation');
     await page.getByRole('button', { name: 'Open hotel map', exact: true }).click();
-    await test({ page, traffic });
+    await test({ page, traffic, responses });
+    assert.deepEqual(blocked, [], 'All external requests used the active provider without credentials or referrers');
     assert.deepEqual(errors, [], 'No uncaught browser exceptions');
     assert.deepEqual(violations, [], 'Production CSP remains satisfied');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'No horizontal page overflow');
@@ -133,8 +190,8 @@ try {
     await page.getByText(/The map could not load completely/).waitFor();
   });
   const readConfig = async () => {
-    const response = await fetch(`${server}/api/admin/hotel-map`);
-    assert.equal(response.status, 200, 'Local solo admin settings are available');
+    const response = await fetch(endpoint, { headers, redirect: 'error' });
+    assert.equal(response.status, 200, 'The fixture owner can read map settings');
     return (await response.json()).data;
   };
   await scenario('map-missing-locations', 390, 'missing', async ({ page, traffic }) => {
@@ -143,7 +200,10 @@ try {
     assert.equal(await page.getByRole('button', { name: 'Track this hotel', exact: true }).count(), offers.length);
   });
   const saveConfig = async (config, current) => {
-    const response = await fetch(`${server}/api/admin/hotel-map`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Hotel-Map-Actor': current.actorScope }, body: JSON.stringify({ config, revision: current.revision }) });
+    const response = await fetch(endpoint, {
+      method: 'PATCH', redirect: 'error', headers: { ...headers, 'X-Hotel-Map-Actor': current.actorScope },
+      body: JSON.stringify({ config, revision: current.revision }),
+    });
     assert.equal(response.status, 200, 'Local fixture configuration saved');
   };
   const initial = await readConfig();
@@ -163,17 +223,20 @@ try {
       assert.ok(traffic.every(entry => !entry.url.includes('unlisted.example') && !entry.url.includes('openfreemap')), 'No redirect, unlisted-resource or fallback requests');
       assert.equal(await page.getByRole('button', { name: 'Track this hotel', exact: true }).count(), offers.length);
     });
-    await saveConfig({ ...initial.config, provider: 'custom', providerName: 'VersaTiles', styleUrl: 'https://tiles.versatiles.org/assets/styles/colorful/style.json', resourceOrigins: ['https://tiles.versatiles.org'], privacyUrl: 'https://versatiles.org/', attribution: 'VersaTiles · OpenStreetMap contributors', attributionUrl: 'https://www.openstreetmap.org/copyright' }, await readConfig());
-    for (const width of [1440, 390]) await scenario(`map-versatiles-${width}`, width, 'versatiles', async ({ page, traffic }) => {
+    await saveConfig({ ...initial.config, provider: 'custom', providerName: 'VersaTiles', styleUrl, resourceOrigins: [versaTiles], privacyUrl: 'https://versatiles.org/', attribution: 'VersaTiles · OpenStreetMap contributors', attributionUrl: 'https://www.openstreetmap.org/copyright' }, await readConfig());
+    for (const width of [1440, 390]) await scenario(`map-versatiles-${width}`, width, 'versatiles', async ({ page, traffic, responses }) => {
       await page.locator('.maplibregl-canvas').waitFor();
       await page.getByText('Loading map…', { exact: true }).waitFor({ state: 'hidden' });
       assert.equal(await page.getByText(/The map could not load completely/).count(), 0);
       assert.equal(await page.locator('.maplibregl-marker').count(), 2);
       const resources = traffic.filter(entry => new URL(entry.url).hostname === 'tiles.versatiles.org');
-      assert.ok(resources.some(entry => entry.url.includes('/tiles/osm/')), 'Real alternative-provider tiles loaded');
+      await checkOsmTile(responses);
       assert.ok(resources.every(entry => !entry.headers.cookie && !entry.headers.referer), 'Alternative-provider resources omit cookies and referrers');
       assert.ok(traffic.every(entry => !entry.url.includes('openfreemap')), 'Alternative provider does not fall back to OpenFreeMap');
     });
-  } finally { await saveConfig(initial.config, await readConfig()); }
+  } finally {
+    await saveConfig(initial.config, await readConfig());
+    assert.deepEqual((await readConfig()).config, initial.config, 'The original map settings were restored');
+  }
   await writeFile(resolve(output, 'results.json'), JSON.stringify(results, null, 2));
 } finally { await browser.close(); }

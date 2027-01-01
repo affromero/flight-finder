@@ -689,9 +689,13 @@ This checks real authorization, stale saves, account isolation and preservation
 of flight configuration. Supply the test database connection through your secret
 manager; do not point these tests at an instance with real users.
 
-With that isolated instance running in solo mode, run
-`HOTEL_MAP_BROWSER_URL=http://127.0.0.1:3017 node scripts/hotel-map-browser-test.mjs`.
-The browser suite uses fixed hotel offers and real OpenFreeMap tiles, applies the
+For the browser check, finish setup with a test owner on a fresh local instance.
+Use the same `DATABASE_URL` for `hotel_map_test` and the same `APP_URL` in the
+server and test shells. Both URLs need explicit ports. Set `CRON_ENABLED=false`
+in both. In the test shell, set `TEST_ACCESS_NAME` and `TEST_ACCESS_PASSWORD`
+to the disposable owner’s name and household password, then run
+`HOTEL_MAP_BROWSER_URL="$APP_URL" node scripts/hotel-map-browser-test.mjs`.
+The browser suite uses fixed offers and real OpenFreeMap and VersaTiles tiles, applies the
 production CSP, and writes desktop/mobile screenshots to
 `/tmp/flight-finder-hotel-map-browser`. It also checks unavailable maps, missing
 coordinates, custom providers, forbidden resources and redirects. Custom-provider
