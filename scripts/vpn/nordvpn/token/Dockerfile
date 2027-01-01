@@ -18,5 +18,7 @@ RUN set -eu; \
     rm -f /tmp/client.deb; \
     rm -rf /var/lib/apt/lists/*
 
-COPY check.sh /usr/local/lib/check.sh
+COPY --chmod=0755 check.sh /usr/local/lib/check.sh
+# Only the NordVPN daemon gets this directory in PATH.
+RUN mkdir /usr/local/lib/nord-trial && ln -s ../check.sh /usr/local/lib/nord-trial/sysctl
 ENTRYPOINT ["timeout", "--foreground", "--kill-after=15", "600", "/bin/bash", "/usr/local/lib/check.sh"]

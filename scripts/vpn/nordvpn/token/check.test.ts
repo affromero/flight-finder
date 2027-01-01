@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -23,10 +23,93 @@ test('the launcher and client refuse pipes, extra arguments and accidental start
   }
 });
 
+// Keep actual sysctl arguments inside a mock of the kernel boundary.
+const settings = String.raw`
+source "$1"
+shift
+network_checks=$PWD
+ipv6_disabled() { [[ $fault != interface ]]; }
+kernel_read() {
+  [[ $fault != missing ]] || return 1
+  case "$*" in
+    net.ipv6.conf.all.disable_ipv6) echo 'net.ipv6.conf.all.disable_ipv6 = 1' ;;
+    '-n net.ipv6.conf.all.disable_ipv6'|'-n net.ipv4.conf.all.arp_ignore') echo 1 ;;
+    '-n net.ipv4.conf.all.rp_filter')
+      case "$fault" in
+        mismatch) echo 0 ;;
+        duplicate) printf '2\n2\n' ;;
+        *) echo 2 ;;
+      esac ;;
+    *) echo 'unexpected kernel request'; return 1 ;;
+  esac
+}
+daemon_setting "$@"
+`;
+
+function setting(fault: string, ...args: string[]) {
+  const cwd = mkdtempSync(join(tmpdir(), 'token-setting-'));
+  try {
+    const result = spawnSync('bash', ['-c', settings, 'trial', check, ...args], {
+      cwd, env: { PATH: '/usr/bin:/bin', fault }, encoding: 'utf8', timeout: 3000,
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.stderr, '');
+    return { status: result.status, output: result.stdout, marks: readdirSync(cwd) };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+const ipv6 = 'net.ipv6.conf.all.disable_ipv6';
+const filter = 'net.ipv4.conf.all.rp_filter';
+const arp = 'net.ipv4.conf.all.arp_ignore';
+
+test('the client reads the original kernel value without recording a write', () => {
+  assert.deepEqual(setting('none', ipv6), { status: 0, output: ipv6 + ' = 1\n', marks: [] });
+});
+
+for (const [name, value, flag] of [
+  [ipv6, '1', 'ipv6'], [filter, '2', 'routing'], [arp, '1', 'arp'],
+] as const) {
+  test('accepts the matching Docker preset for ' + name, () => {
+    assert.deepEqual(setting('none', '-w', name + '=' + value), {
+      status: 0, output: name + ' = ' + value + '\n', marks: [flag],
+    });
+  });
+}
+
+test('refuses the optional HTTP/3 buffer change without changing a kernel value', () => {
+  assert.deepEqual(setting('none', '-w', 'net.core.rmem_max=7500000'), {
+    status: 1, output: '', marks: ['buffer-refused'],
+  });
+});
+
+for (const [label, fault, ...args] of [
+  ['a different buffer size is requested', 'none', '-w', 'net.core.rmem_max=7500001'],
+  ['the buffer request includes another key', 'none', '-w', 'net.core.rmem_max=7500000', arp + '=1'],
+  ['an interface still has IPv6', 'interface', '-w', ipv6 + '=1'],
+  ['the kernel reports a different value', 'mismatch', '-w', filter + '=2'],
+  ['the kernel read failed', 'missing', '-w', arp + '=1'],
+  ['the kernel returned two values', 'duplicate', '-w', filter + '=2'],
+  ['a client tries to enable IPv6', 'none', '-w', ipv6 + '=0'],
+  ['the key is unrelated', 'none', '-w', 'net.ipv4.ip_forward=1'],
+  ['two assignments were supplied', 'none', '-w', arp + '=1', filter + '=2'],
+  ['assignment without a flag', 'none', arp + '=1'],
+  ['a configuration file was requested', 'none', '-p'],
+  ['the call is empty', 'none'],
+] as const) {
+  test('rejects a kernel request when ' + label, () => {
+    assert.deepEqual(setting(fault, ...args), { status: 1, output: '', marks: ['rejected'] });
+  });
+}
+
 // Exercise the shell used in the container, substituting only the kernel,
 // NordVPN and HTTP. Never contact Docker or the provider from a unit test.
 const fixture = String.raw`
 source "$1"
+network_checks=$PWD/settings
+mkdir "$network_checks"
+touch "$network_checks/arp"
 sleep() { SECONDS=$((SECONDS + $1)); }
 ip() {
   case "$*" in
@@ -94,9 +177,17 @@ timeout() {
       echo 'unshareable.invalid/192.0.2.1' >&2
       case "$fault" in
         deadline) return 124 ;;
+        ignored_write) daemon_setting -w net.ipv4.ip_forward=1 || : ;;
         limited) echo 'Too many connection attempts'; return 1 ;;
         account) echo 'Your current access token has expired or been revoked.'; return 1 ;;
         provider) echo "We're having trouble reaching our servers."; return 1 ;;
+        refused|routed|begun|applied)
+          touch "$network_checks/ipv6"
+          if [[ $fault != begun ]]; then touch "$network_checks/routing"; fi
+          if [[ $fault == applied || $fault == refused ]]; then touch "$network_checks/arp"; fi
+          if [[ $fault == refused ]]; then touch "$network_checks/rejected"; fi
+          echo "We couldn't connect you to the VPN."
+          return 1 ;;
         connection) echo "We couldn't connect you to the VPN."; return 1 ;;
         other) return 1 ;;
       esac
@@ -167,6 +258,11 @@ arch=amd64 leg=setup step=preflight signed_in=no prompted=no
 trap finish EXIT
 check_block baseline
 touch ready
+if [[ $fault == startup_write ]]; then
+  daemon_setting -w net.ipv4.ip_forward=1 || :
+else
+  daemon_setting -w net.core.rmem_max=7500000 || :
+fi
 check_stopped
 signed_in=yes prompted=yes
 exercise
@@ -181,7 +277,7 @@ function trial(fault: string) {
     });
     assert.equal(result.error, undefined);
     assert.doesNotMatch(result.stdout + result.stderr, /203\.0\.113|192\.0\.2|400\.2|loc=|unshareable|attempts|revoked|couldn.t connect/);
-    const reports = result.stdout.split('\n').filter(line => line.startsWith('FF-NORD-2 '));
+    const reports = result.stdout.split('\n').filter(line => line.startsWith('FF-NORD-3 '));
     assert.equal(reports.length, 1, result.stderr);
     return { ...result, report: reports[0] };
   } finally {
@@ -192,7 +288,7 @@ function trial(fault: string) {
 test('the switch requires a new exit address, followed by two verified disconnects', () => {
   const result = trial('none');
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.report, 'FF-NORD-2 amd64 complete passed signed-out');
+  assert.equal(result.report, 'FF-NORD-3 amd64 complete passed signed-out');
   assert.match(result.stdout, /United States verified/);
   assert.match(result.stdout, /Germany verified \(switch\)/);
   assert.match(result.stdout, /Germany verified \(reconnect\)/);
@@ -202,7 +298,7 @@ test('the switch requires a new exit address, followed by two verified disconnec
 test('waits for connecting, an IPv4 address and a tunnel route before reading the exit', () => {
   const slow = trial('slow');
   assert.equal(slow.status, 0, slow.stderr);
-  assert.equal(slow.report, 'FF-NORD-2 amd64 complete passed signed-out');
+  assert.equal(slow.report, 'FF-NORD-3 amd64 complete passed signed-out');
 });
 
 test('only an unreachable exit gets one announced retry without another login or connect', () => {
@@ -210,7 +306,7 @@ test('only an unreachable exit gets one announced retry without another login or
     const result = trial(failure);
     assert.equal(result.status, failure === 'temporary' ? 0 : 1);
     assert.equal(result.stdout.split('before one retry').length, 2);
-    if (failure === 'persistent') assert.equal(result.report, 'FF-NORD-2 amd64 US exit-unreachable signed-out');
+    if (failure === 'persistent') assert.equal(result.report, 'FF-NORD-3 amd64 US exit-unreachable signed-out');
   }
 });
 
@@ -225,7 +321,10 @@ const stops = {
   still_connected: 'DE-switch stop-status', same_ip: 'DE-switch exit-unchanged',
   reconnect: 'DE-reconnect connect', deadline: 'US connect-timeout', limited: 'US rate-limit',
   provider: 'US provider-unreachable', account: 'US authorization', other: 'US connect',
-  connection: 'US tunnel-failed', conflicting: 'setup firewall', http: 'US exit-http',
+  startup_write: 'setup network-rejected', ignored_write: 'US network-rejected',
+  connection: 'US tunnel-no-check', refused: 'US tunnel-rejected',
+  routed: 'US tunnel-routing', begun: 'US tunnel-ipv6', applied: 'US tunnel-arp',
+  conflicting: 'setup firewall', http: 'US exit-http',
   unproven: 'US exit-unproven', outside: 'US outside-attempt', lost_counter: 'US guard-counter',
   midflight: 'US tunnel-state', guard_cleanup: 'US guard-cleanup',
   app_country: 'US-app exit-country', app_timeout: 'US-app exit-unreachable',
@@ -238,12 +337,12 @@ for (const [failure, reason] of Object.entries(stops)) {
     assert.notEqual(result.status, 0);
     assert.doesNotMatch(result.stdout, /Germany verified \(reconnect\)|before one retry/);
     const logout = reason.startsWith('setup ') ? 'unused' : 'signed-out';
-    assert.equal(result.report, 'FF-NORD-2 amd64 ' + reason + ' ' + logout);
+    assert.equal(result.report, 'FF-NORD-3 amd64 ' + reason + ' ' + logout);
   });
 }
 
 test('a failed logout cannot produce a passing result', () => {
   const result = trial('logout');
   assert.notEqual(result.status, 0);
-  assert.equal(result.report, 'FF-NORD-2 amd64 complete logout check-logout');
+  assert.equal(result.report, 'FF-NORD-3 amd64 complete logout check-logout');
 });

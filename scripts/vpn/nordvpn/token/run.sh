@@ -72,6 +72,7 @@ started=yes
 engine run --rm --init --interactive --tty --pull=never --name "$name" \
   --network=bridge --cap-add=NET_ADMIN --device=/dev/net/tun --read-only \
   --sysctl=net.ipv6.conf.all.disable_ipv6=1 --sysctl=net.ipv6.conf.default.disable_ipv6=1 \
+  --sysctl=net.ipv4.conf.all.rp_filter=2 --sysctl=net.ipv4.conf.all.arp_ignore=1 \
   --security-opt=no-new-privileges \
   --log-driver=none --ulimit core=0 --pids-limit=384 \
   --tmpfs "/var/lib/nordvpn:$private" --tmpfs "/root:$private" \

@@ -22,7 +22,7 @@ client_ready() {
 start_client() {
   mkdir -p /var/log/nordvpn
   cp -a /usr/local/share/nordvpn-data /var/lib/nordvpn/data
-  /etc/init.d/nordvpn start </dev/null
+  PATH="$client_tools:$PATH" /etc/init.d/nordvpn start </dev/null
   client_ready
   vpn set analytics off
   vpn set protocol nordlynx
@@ -34,6 +34,79 @@ ipv6_disabled() {
   for flag in /proc/sys/net/ipv6/conf/*/disable_ipv6; do
     [[ $(<"$flag") == 1 ]] || return 1
   done
+}
+
+# NordVPN 6.2.1 reapplies settings even when they are already correct.
+# Docker sets them before startup and keeps /proc/sys read-only. Only
+# the daemon sees this command in PATH. Never attempt a kernel write.
+client_tools=/usr/local/lib/nord-trial
+network_checks=/run/nord-trial
+
+kernel_read() { /usr/sbin/sysctl "$@"; }
+
+confirm_setting() {
+  local key value actual
+  if [[ $# == 1 && $1 =~ ^net([.][a-zA-Z0-9_]+)+$ ]]; then
+    kernel_read "$1"
+    return
+  fi
+  [[ $# == 2 && $1 == -w ]] || return 1
+  case "$2" in
+    net.ipv6.conf.all.disable_ipv6=1) ipv6_disabled || return 1 ;;
+    net.ipv4.conf.all.rp_filter=2|net.ipv4.conf.all.arp_ignore=1) ;;
+    *) return 1 ;;
+  esac
+  key=${2%=*}
+  value=${2#*=}
+  actual=$(kernel_read -n "$key") || return 1
+  [[ $actual == "$value" ]] || return 1
+  printf '%s = %s\n' "$key" "$value"
+}
+
+# Keep only fixed milestones in the private tmpfs. Never copy client output.
+daemon_setting() {
+  # NordVPN logs a warning and continues if the optional HTTP/3 receive
+  # buffer cannot grow. Refuse it without mistaking it for a route change.
+  if [[ $# == 2 && $1 == -w && $2 == net.core.rmem_max=7500000 ]]; then
+    : >"$network_checks/buffer-refused"
+    return 1
+  fi
+  if ! confirm_setting "$@"; then
+    : >"$network_checks/rejected"
+    return 1
+  fi
+  if [[ $1 == -w ]]; then
+    case "$2" in
+      net.ipv6.*) : >"$network_checks/ipv6" ;;
+      *.rp_filter=2) : >"$network_checks/routing" ;;
+      *.arp_ignore=1) : >"$network_checks/arp" ;;
+    esac
+  fi
+}
+
+reset_checks() {
+  rm -f -- "$network_checks"/{buffer-refused,rejected,ipv6,routing,arp}
+}
+
+check_network() {
+  step='network-ipv6'
+  "$client_tools/sysctl" -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null || return 1
+  step='network-routing'
+  "$client_tools/sysctl" -w net.ipv4.conf.all.rp_filter=2 >/dev/null || return 1
+  step='network-arp'
+  "$client_tools/sysctl" -w net.ipv4.conf.all.arp_ignore=1 >/dev/null || return 1
+  reset_checks
+}
+
+tunnel_failure() {
+  local mark
+  for mark in rejected arp routing ipv6; do
+    if [[ -f $network_checks/$mark ]]; then
+      step="tunnel-$mark"
+      return
+    fi
+  done
+  step='tunnel-no-check'
 }
 
 # Require one unambiguous value. Settings and status can also contain
@@ -59,6 +132,8 @@ check_settings() {
   matches Routing enabled "$settings"
   step=ipv6
   ipv6_disabled
+  step='network-rejected'
+  [[ ! -e $network_checks/rejected ]]
 }
 
 # Try a new, unbound connection to a documentation address. Count the
@@ -141,6 +216,7 @@ wait_for_tunnel() {
 connect_to() {
   local message code=0
   step=connect
+  reset_checks
   message=$(timeout --foreground -k 3 75 nordvpn connect "$1" </dev/null 2>&1) || code=$?
   if ((code == 0)); then return 0; fi
   # Only fixed labels can cross the container boundary. Some provider
@@ -152,7 +228,7 @@ connect_to() {
       *'Too many connection attempts'*) step='rate-limit' ;;
       *'access token has expired'*|*'log in again'*) step=authorization ;;
       *'trouble reaching our servers'*) step='provider-unreachable' ;;
-      *"couldn't connect you to the VPN"*) step='tunnel-failed' ;;
+      *"couldn't connect you to the VPN"*) tunnel_failure ;;
       *'not available'*|*'unavailable'*) step=unavailable ;;
     esac
   fi
@@ -304,7 +380,7 @@ finish() {
   if [[ $prompted == yes ]]; then
     echo 'Revoke the trial token in Nord Account if it is still listed.'
   fi
-  printf 'FF-NORD-2 %s %s %s %s\n' "$arch" "$leg" "$step" "$logout"
+  printf 'FF-NORD-3 %s %s %s %s\n' "$arch" "$leg" "$step" "$logout"
   exit "$result"
 }
 
@@ -327,6 +403,8 @@ main() {
   trap 'exit 130' INT HUP TERM
   echo 'Checking the firewall and VPN client before sign-in.'
   check_block baseline
+  mkdir -m 700 "$network_checks"
+  check_network
   step='client-start'
   start_client >/dev/null 2>&1
   check_stopped
@@ -340,4 +418,10 @@ main() {
   exercise
 }
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  if [[ ${0##*/} == sysctl ]]; then
+    daemon_setting "$@"
+  else
+    main "$@"
+  fi
+fi
