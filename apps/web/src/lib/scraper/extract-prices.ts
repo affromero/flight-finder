@@ -467,7 +467,7 @@ export async function extractPrices(
   const effectiveMaxResults = config?.maxFlightsPerDate ?? maxResults;
 
   const provider = config?.provider ?? 'anthropic';
-  const model = config?.model ?? 'claude-haiku-4-5-20251001';
+  const model = config?.model ?? 'claude-haiku-5-5';
   const providerConfig = EXTRACTION_PROVIDERS[provider];
 
   if (!providerConfig) {

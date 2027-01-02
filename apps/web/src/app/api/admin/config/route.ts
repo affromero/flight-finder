@@ -90,7 +90,7 @@ export async function PATCH(request: NextRequest) {
     const reasoning = body.reasoningEffort !== undefined ? body.reasoningEffort
       : provider !== undefined && provider !== existingConfig?.provider ? null : existingConfig?.reasoningEffort ?? null;
     try {
-      const selection = await validateInferenceSelection(provider ?? existingConfig?.provider ?? 'anthropic', model ?? existingConfig?.model ?? 'claude-haiku-4-5-20251001', reasoning);
+      const selection = await validateInferenceSelection(provider ?? existingConfig?.provider ?? 'anthropic', model ?? existingConfig?.model ?? 'claude-haiku-5-5', reasoning);
       Object.assign(data, selection);
     } catch (error) { return apiError(error instanceof Error ? error.message : 'Invalid inference selection', 400); }
   }

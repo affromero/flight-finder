@@ -177,7 +177,7 @@ model ExtractionConfig {
   providerRevision     Int       @default(0)
   id                   String    @id @default("singleton")
   provider             String    @default("anthropic")
-  model                String    @default("claude-haiku-4-5-20251001")
+  model                String    @default("claude-haiku-5-5")
   reasoningEffort      String?   // null preserves existing CLI configuration; "default" uses model default
   theme                String    @default("default")
   enabled              Boolean   @default(true)

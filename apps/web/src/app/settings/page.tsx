@@ -48,7 +48,7 @@ export default function SettingsPage() {
   const t = useTranslations('Settings');
   const [config, setConfig] = useState<Config | null>(null);
   const [provider, setProvider] = useState('anthropic');
-  const [model, setModel] = useState('claude-haiku-4-5-20251001');
+  const [model, setModel] = useState('claude-haiku-5-5');
   const [customModel, setCustomModel] = useState('');
   const [reasoning, setReasoning] = useState<ReasoningSelection>(null);
   const [scrapeInterval, setScrapeInterval] = useState(3);

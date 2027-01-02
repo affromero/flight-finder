@@ -613,7 +613,7 @@ export async function runPreview(
   const { dateFrom, dateTo, maxPrice, maxStops, maxDurationHours, preferredAirlines, timePreference, strictDepartureTime, cabinClass, tripType, currency: bodyCurrency } = payload;
   const currency: string | null = config?.defaultCurrency ?? bodyCurrency;
   const provider = config?.provider ?? 'anthropic';
-  const model = config?.model ?? 'claude-haiku-4-5-20251001';
+  const model = config?.model ?? 'claude-haiku-5-5';
   const credentials = CLI_PROVIDERS[provider] ? undefined : await resolveProviderCredentials(provider);
   const context: ExtractionContext = {
     provider,

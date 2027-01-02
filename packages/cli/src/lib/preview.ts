@@ -60,7 +60,7 @@ async function scrapeRoute(params: ScrapeRouteParams): Promise<PriceData[]> {
 
   const config = await prisma.extractionConfig.findFirst({ where: { id: 'singleton' } });
   const provider = config?.provider ?? 'anthropic';
-  const model = config?.model ?? 'claude-haiku-4-5-20251001';
+  const model = config?.model ?? 'claude-haiku-5-5';
   const costs = getModelCosts(provider, model);
 
   let totalUsage = sumTokenUsage();
