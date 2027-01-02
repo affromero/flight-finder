@@ -24,7 +24,7 @@ program
   .option('--tmux', 'Split grouped routes into tmux panes (requires --headless --view)')
   .option('--json', 'Output JSON: with --view <id> one tracker, otherwise the full list')
   .option('--backend <provider>', 'AI backend: claude-code, codex, agy, anthropic, openai, google, meta')
-  .option('--model <model>', 'Model override (e.g. sonnet, opus, gpt-4.1-mini, codex)')
+  .option('--model <model>', 'Model override (e.g. sonnet, opus, gpt-6-luna, codex)')
   .option('--parse-mode <mode>', 'Interactive parsing: sync or async', 'sync')
   .action(runFlightCommand);
 
@@ -42,9 +42,9 @@ async function runFlightCommand(): Promise<void> {
         'claude-code': 'sonnet',
         codex: 'codex',
         agy: 'gemini-4-neon-medium',
-        anthropic: 'claude-haiku-4-5-20251001',
-        openai: 'gpt-4.1-mini',
-        google: 'gemini-2.0-flash',
+        anthropic: 'claude-haiku-5-5',
+        openai: 'gpt-6-luna',
+        google: 'gemini-2.5-flash',
         meta: 'muse-spark-1.3',
       };
       const model = opts.model ?? defaultModels[opts.backend] ?? opts.backend;

@@ -493,3 +493,22 @@ describe('PATCH /api/admin/config — local provider reachability (#153)', () =>
     expect(mockReachable).not.toHaveBeenCalled();
   });
 });
+
+describe('PATCH /api/admin/config defaults', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFindFirst.mockResolvedValue(null);
+    mockUpsert.mockImplementation((args: { update: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'singleton', ...args.update }),
+    );
+  });
+
+  it('defaults to claude-haiku-5-5 when selecting anthropic without an explicit model', async () => {
+    const res = await PATCH(patchRequest({ provider: 'anthropic', apiKey: 'sk-ant-test' }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({
+      provider: 'anthropic',
+      model: 'claude-haiku-5-5',
+    });
+  });
+});

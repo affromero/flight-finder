@@ -17,7 +17,7 @@ export async function travelJson(system: string, input: string, operation = 'hot
     const signal = AbortSignal.any([control.signal, AbortSignal.timeout(30_000)]);
     await notificationBoundary(acquireProviderToken(provider, signal), signal);
   } else await acquireProviderToken(provider);
-  const model = config?.model ?? 'claude-haiku-4-5-20251001';
+  const model = config?.model ?? 'claude-haiku-5-5';
   control?.signal.throwIfAborted();
   const credentials = CLI_PROVIDERS[provider] ? undefined : await resolveProviderCredentials(provider);
   const apiKey = await resolveApiKey(provider, credentials);

@@ -20,7 +20,7 @@ export async function captureParseConfiguration(database: Prisma.TransactionClie
   const authority = state.providers.find(entry => entry.provider === provider) ?? null;
   const credentials = CLI_PROVIDERS[provider] ? undefined : vault.resolveState(state, provider);
   const configuration: ParseConfiguration = {
-    provider, model: saved?.model ?? 'claude-haiku-4-5-20251001',
+    provider, model: saved?.model ?? 'claude-haiku-5-5',
     customBaseUrl: saved?.customBaseUrl ?? null,
     reasoningEffort: saved?.reasoningEffort as ReasoningSelection ?? null,
     extractTimeoutSeconds: saved?.extractTimeoutSeconds ?? 90,

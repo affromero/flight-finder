@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
       await prisma.extractionConfig.upsert({
         where: { id: 'singleton' },
         update: {},
-        create: { id: 'singleton', provider: 'anthropic', model: 'claude-haiku-4-5-20251001' },
+        create: { id: 'singleton', provider: 'anthropic', model: 'claude-haiku-5-5' },
       });
 
       const result = await extractPrices(
